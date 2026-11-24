@@ -720,7 +720,7 @@ namespace WinUiAutomation.Studio
             }), System.Windows.Threading.DispatcherPriority.ContextIdle);
         }
 
-        private void btnVerify_Click(object sender, RoutedEventArgs e)
+        private async void btnVerify_Click(object sender, RoutedEventArgs e)
         {
             if (this.btnVerify.Content.ToString() == "Stop Playing")
             {
@@ -728,10 +728,18 @@ namespace WinUiAutomation.Studio
             }
             else
             {
-                VerifyNodePath.StartVerifyThread();
                 this.btnVerify.Content = "Stop Playing";
                 SetUiInteractionEnabled(false);
                 btnVerify.IsEnabled = true;
+                try
+                {
+                    await VerifyNodePath.StartVerifyThread();
+                }
+                catch (Exception exception)
+                {
+                    FinishedPlaying();
+                    MessageBox.Show(this, exception.Message, "Unable to play skill", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
             }
         }
 
@@ -748,6 +756,11 @@ namespace WinUiAutomation.Studio
 
         public static void ScrollToTask(RecordedUiTask uiTask)
         {
+            if (s_mainWin == null)
+            {
+                return;
+            }
+
             s_mainWin.Dispatcher.BeginInvoke(new Action(() =>
             {
                 for (int i = 0; i < s_mainWin.comboBoxRecordedUi.Items.Count; i++)

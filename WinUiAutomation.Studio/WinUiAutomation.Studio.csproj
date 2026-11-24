@@ -74,4 +74,32 @@
     <OutputPath>..\Release\</OutputPath>
   </PropertyGroup>
 
+  <!-- The native project owns UiAutoLib.dll when Studio shares its output directory. -->
+  <Target Name="ExcludeSharedNativeDllFromStudioClean"
+          BeforeTargets="CoreClean;_CleanGetCurrentAndPriorFileWrites">
+    <ItemGroup>
+      <_StudioSharedNativeDll Include="@(None->'%(FullPath)')"
+                             Condition="'%(None.Link)' == 'UiAutoLib.dll' And '%(None.FullPath)' == '$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), $(OutDir), `UiAutoLib.dll`))'" />
+    </ItemGroup>
+    <ReadLinesFromFile File="$(IntermediateOutputPath)$(CleanFile)"
+                       Condition="'@(_StudioSharedNativeDll)' != '' And Exists('$(IntermediateOutputPath)$(CleanFile)')">
+      <Output TaskParameter="Lines" ItemName="_StudioPriorCleanFiles" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_StudioOwnedCleanFiles Include="@(_StudioPriorCleanFiles)" Exclude="@(_StudioSharedNativeDll)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)$(CleanFile)"
+                      Lines="@(_StudioOwnedCleanFiles)"
+                      Overwrite="true"
+                      Condition="'@(_StudioPriorCleanFiles)' != '@(_StudioOwnedCleanFiles)'" />
+  </Target>
+
+  <Target Name="ExcludeSharedNativeDllFromStudioCleanTracking"
+          AfterTargets="_CleanGetCurrentAndPriorFileWrites">
+    <ItemGroup>
+      <_CleanPriorFileWrites Remove="@(_StudioSharedNativeDll)" />
+      <_CleanCurrentFileWrites Remove="@(_StudioSharedNativeDll)" />
+    </ItemGroup>
+  </Target>
+
 </Project>
