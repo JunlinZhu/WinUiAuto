@@ -1,0 +1,113 @@
+# Calculator expression sample
+
+`Program.cs` loads unique leaf identifiers from every `*winui-skill.json` file
+under `RecordedUiTasks` (including subfolders), then asks for an expression.
+It sends the identifiers, recorded display labels/actions, `EnumUiTaskName` names,
+and expression to local Ollama with temperature 0.
+Ollama returns an ordered plan such as:
+
+```json
+{"tasks":[{"uiTaskName":"LeftClick","nodeName":"num7Button"}]}
+```
+
+The host first copies the recording's first two tasks unchanged (Search click and
+Calculator launch), then appends Ollama's plan. When multiple recordings exist,
+the first file by full path in case-insensitive alphabetical order supplies these
+launch tasks; it must contain at least two tasks.
+The host resolves each node to its full recorded target, reuses the recorded
+offsets and timing, and saves `GeneratedSkills\<unique-id>.winui-skill.json`
+under the working directory. It then **automatically starts Studio** with that
+file as its single argument, streams output, and returns the runner's exit code.
+No confirmation prompt or MCP server is involved.
+
+## Requirements
+
+- Windows with an interactive, unlocked desktop; .NET 8 SDK.
+- Built x64 Release Studio, including its native DLL and runtime dependencies.
+- Ollama installed/running on `http://localhost:11434` and a model supporting JSON output.
+- A reviewed Calculator recording. The included library is machine-specific and
+  English-language; startup tasks use taskbar Search to launch Calculator and select
+	Scientific mode. Review the recordings before running this host: it sends real
+  mouse and keyboard input. Do not interact with the desktop during playback.
+
+## Register the model and run
+
+From the repository root:
+
+```powershell
+ollama pull qwen3-coder:30b
+ollama create calculator-agent -f .\Samples\Calculator\Modelfile
+dotnet run --project .\Samples\Calculator\Calculator.csproj
+```
+
+If Ollama is not already serving, run `ollama serve` in another terminal. Model
+registration and download consume local resources; these commands are not performed
+by the host. `ollama run calculator-agent` alone cannot execute desktop tools.
+
+Example run:
+
+```text
+Expression: 12+21
+Composed skill: ...\GeneratedSkills\<unique-id>.winui-skill.json
+Task 1: ...
+Studio exit code: 0
+```
+
+To provide the expression without a console prompt:
+
+```powershell
+dotnet run --project .\Samples\Calculator\Calculator.csproj -- --expression "1+2" --runner .\x64\Release\WinUiAutomation.Studio.exe
+```
+
+Options: `--expression`, `--recorded-tasks <folder>`, `--runner <exe>`,
+`--model <registered-model>` (default `calculator-agent`),
+`--timeout-seconds <1..3600>` (default 300), and `--help`.
+The host searches the working directory, application output, and Calculator sample
+for `RecordedUiTasks`, preferring the working directory. Studio defaults to
+`x64\Release\WinUiAutomation.Studio.exe` under the repository root.
+On timeout it terminates only its owned runner; performed UI actions are not rolled
+back. Host failures return 1; otherwise the Studio exit code is propagated.
+
+## Recorded nodes and validation
+
+`RecordedUiTasks\Calculator.winui-skill.json` contains the digit, arithmetic,
+parenthesis, equals, clear, and `decimalSeparatorButton` controls.
+Some controls, including `multiplyButton`, are recorded only in `mouseHover` tasks.
+The host prefers a matching recorded action, but can reuse a hover path for a click.
+
+Names use the leaf's `automationId`, falling back to its `name`. Unknown or ambiguous
+nodes and unsupported enum names are rejected. Repeated recordings of the same
+selector path are allowed even when coordinates differ. Keyboard input and wheel
+tasks with a null node name require exactly one matching node-less recording;
+keyboard input, wheel, and drag parameters are never invented.
+
+To add controls, export versioned skills from Studio into `RecordedUiTasks`, or use
+`--recorded-tasks` to select another folder. Ollama must omit the two launch tasks
+already copied by C#, but include required mode selection, clear, and equals actions.
+The prompt specifies opening navigation before Scientific selection, explicit decimal
+buttons, pi, balanced grouping, and unary-function ordering. A button-name mapping connects
+the semantic identifiers in the examples to the supplied recorded labels. Compound function
+arguments require grouping; simple arguments such as `ln(56.7)` do not. The host checks
+required function presence and literal-button counts, and rejects unmatched or out-of-order
+parentheses before playback. Available navigation,
+Scientific selection, and Clear controls are also supplied as an explicit required
+plan prefix, rather than left to the model's assumptions about the initial UI state.
+For example, enter
+`56.7` before pressing Natural log; evaluate a complete compound radicand before
+pressing Square root. It includes button-order examples and a final completeness
+check. If required controls are missing, Ollama is instructed to return an empty
+plan, which the host rejects before playback. Re-register `calculator-agent` after
+changing the Modelfile; the detailed host prompt is sent on every request.
+Missing decimal separators are repaired only when the digit sequence matches exactly.
+For a nonempty plan that fails validation, the host sends the rejected response and the
+validation error back to Ollama for up to three total attempts. It never guesses where to
+insert parentheses. If correction fails, it reports the error without saving or running
+the plan. Empty plans, malformed JSON, and HTTP failures are not retried.
+It validates the task sequence and skill structure, not expression semantics or the
+displayed result. Successful playback is not proof of arithmetic correctness.
+
+## Agent skill
+
+`skills\evaluate-expression\SKILL.md` describes the same plan/compose/run workflow.
+It is guidance, not an executable JSON recording. `SkillComposer.cs` remains a
+standalone deterministic composition API; `Program.cs` does not use it.

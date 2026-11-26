@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Platforms>AnyCPU;x64;x86</Platforms>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\WinUiAutomation.Runtime\WinUiAutomation.Runtime.csproj" />
+    <None Update="RecordedUiTasks\Calculator.winui-skill.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

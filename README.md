@@ -99,6 +99,14 @@ Each task result is written and flushed as that task completes, before the next 
 
 This runner sends real mouse and keyboard input and requires an interactive, unlocked desktop. Review skills before allowing execution. Like Studio's **Play**, it replays tasks only; use MCP `run_skill` when you also need completion assertions or dry-run options.
 
+## Calculator expression chat sample
+
+See [`Samples\Calculator`](Samples/Calculator/README.md) for a local Ollama console
+host, a registrable `Modelfile`, and an `evaluate-expression` agent skill. It composes
+expression-specific skill JSON from Ollama's action/name plan and recorded node paths,
+then automatically runs Studio. Missing recorded controls are rejected;
+the supplied library currently supports digits 1 and 2, plus, and equals.
+
 ## Package
 
 Build the native libraries first, then create the NuGet package:
