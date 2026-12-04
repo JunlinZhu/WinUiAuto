@@ -11,7 +11,7 @@ namespace WinUiAutomation.Runtime.Tests;
 public sealed class CalculatorPlanTests
 {
     [TestMethod]
-    public async Task OllamaReceivesNamesEnumsAndExpressionAndReturnsOrderedPlan()
+    public async Task OllamaReceivesButtonPairsAndExpressionAndReturnsOrderedPlan()
     {
         using var handler = new OllamaHandler("{\"tasks\":[{\"uiTaskName\":\"LeftClick\",\"nodeName\":\"num7Button\"}]}");
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
@@ -26,14 +26,17 @@ public sealed class CalculatorPlanTests
         Assert.AreEqual(JsonValueKind.Object, request.RootElement.GetProperty("format").ValueKind);
         Assert.IsFalse(request.RootElement.GetProperty("format").GetProperty("additionalProperties").GetBoolean());
         Assert.IsFalse(request.RootElement.GetProperty("format").GetProperty("properties").GetProperty("tasks").GetProperty("items").GetProperty("additionalProperties").GetBoolean());
-        string content = request.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
+        string content = request.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!
+            .Replace("\r\n", "\n", StringComparison.Ordinal);
         StringAssert.Contains(content, "Expression: 7\n");
-        StringAssert.Contains(content, "Leaf node names: [\"num7Button\"]\n");
-        Assert.IsFalse(content.Contains("UiTaskNames:", StringComparison.Ordinal));
-        Assert.IsFalse(content.Contains("Recorded controls:", StringComparison.Ordinal));
-        Assert.IsFalse(content.Contains("Reusable tasks without a node:", StringComparison.Ordinal));
-        StringAssert.Contains(request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!,
-            "or reuse the launch keyboard task");
+        StringAssert.Contains(content, "Buttons: [{\"name\":\"num7Button\",\"automationId\":\"num7Button\"}]\n");
+        string system = request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        StringAssert.Contains(system, "Calculator functions are postfix: enter the complete argument, then click the function.");
+        StringAssert.Contains(system, "entry's non-empty automationId as nodeName; if automationId is missing or empty, use");
+        StringAssert.Contains(system, "that entry's exact name instead.");
+        StringAssert.Contains(system, "Copy the selected field exactly, character for character");
+        Assert.AreEqual("LeftClick", request.RootElement.GetProperty("format").GetProperty("properties")
+            .GetProperty("tasks").GetProperty("items").GetProperty("properties").GetProperty("uiTaskName").GetProperty("const").GetString());
         Assert.AreEqual(0, request.RootElement.GetProperty("options").GetProperty("temperature").GetInt32());
         Assert.AreEqual(1, plan.Tasks.Count);
         Assert.AreEqual("LeftClick", plan.Tasks[0].UiTaskName);
@@ -41,7 +44,76 @@ public sealed class CalculatorPlanTests
     }
 
     [TestMethod]
-    public async Task CompoundExpressionPromptIncludesControlLabelsAndArithmeticPrerequisites()
+    public void FormatsReturnedButtonSequenceBeforeComposition()
+    {
+        string sequence = Program.FormatButtonSequence(Plan(("LeftClick", "num3Button"), ("LeftClick", "plusButton"), ("LeftClick", null)));
+
+        Assert.AreEqual("num3Button -> plusButton -> <none>", sequence);
+    }
+
+    [DataTestMethod]
+    [DataRow("7")]
+    [DataRow("(square root of pi) power 3.4")]
+    public async Task EveryRecordedNameAutomationIdPairIsSentRegardlessOfExpression(string expression)
+    {
+        Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
+            Path.Combine(AppContext.BaseDirectory, "RecordedUiTasks"));
+        string[] nodes = expression == "7" ? new[] { "Seven", "Equals" } :
+            new[] { "Pi", "Equals", "Square root", "Equals", "'X' to the exponent", "Three", "Decimal separator", "Four", "Equals" };
+        using var handler = new OllamaHandler(ResponseForNodes(nodes));
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
+
+        await Program.RequestPlanAsync(client, "test-model", library, expression);
+
+        using JsonDocument request = JsonDocument.Parse(handler.RequestBody!);
+        string user = request.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!
+            .Replace("\r\n", "\n", StringComparison.Ordinal);
+        using JsonDocument buttonList = JsonDocument.Parse(user.Split("Buttons: ")[1].Split('\n')[0]);
+        var buttons = buttonList.RootElement.EnumerateArray().Select(button => new Program.RecordedButton(
+            button.GetProperty("name").GetString()!, button.GetProperty("automationId").GetString())).ToArray();
+        CollectionAssert.AreEqual(library.Buttons.ToArray(), buttons);
+        Assert.AreEqual(buttons.Length, buttons.Distinct().Count());
+        CollectionAssert.Contains(buttons, new Program.RecordedButton("'X' to the exponent", "powerButton"));
+        string[] names = buttons.Select(button => button.Name).ToArray();
+        CollectionAssert.IsSubsetOf(new[] { "Open Navigation", "Scientific Calculator", "Clear", "Pi",
+            "Square root", "'X' to the exponent", "Decimal separator", "Factorial", "Backspace" }, names);
+    }
+
+    [TestMethod]
+    public async Task ComposeSkillMapsButtonNameMissingApostrophesToItsAutomationId()
+    {
+        Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
+            Path.Combine(AppContext.BaseDirectory, "RecordedUiTasks"));
+
+        AutomationSkill skill = Program.ComposeSkill(
+            Plan(("LeftClick", "X to the exponent")), "2^3", library);
+
+        Assert.AreEqual("powerButton", skill.Tasks.Last().Target!.Value.EnumerateArray().Last()
+            .GetProperty("automationId").GetString());
+    }
+
+    [TestMethod]
+    public async Task ComposeSkillRejectsAmbiguousButtonNamesIgnoringApostrophes()
+    {
+        Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
+            Path.Combine(AppContext.BaseDirectory, "RecordedUiTasks"));
+        AutomationSkillTask secondButton = Button("otherPowerButton");
+        library.TasksByNodeName.Add("X\u2019 to the exponent", [secondButton]);
+        library.TasksByNodeName.Add("otherPowerButton", [secondButton]);
+        library = library with
+        {
+            Buttons = library.Buttons.Append(
+                new Program.RecordedButton("X\u2019 to the exponent", "otherPowerButton")).ToArray()
+        };
+
+        InvalidDataException error = Assert.ThrowsException<InvalidDataException>(() =>
+            Program.ComposeSkill(Plan(("LeftClick", "X to the exponent")), "2^3", library));
+
+        StringAssert.Contains(error.Message, "unknown leaf node name 'X to the exponent'");
+    }
+
+    [TestMethod]
+    public async Task CompoundExpressionPromptRequiresOperandsBeforeFunctions()
     {
         const string expression = "square root of (34 * 4.7 * pi + ln(56.7))";
         Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
@@ -72,27 +144,14 @@ public sealed class CalculatorPlanTests
 
         using JsonDocument request = JsonDocument.Parse(handler.RequestBody!);
         string system = request.RootElement.GetProperty("messages")[0].GetProperty("content").GetString()!;
-        string user = request.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!;
+        string user = request.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!
+            .Replace("\r\n", "\n", StringComparison.Ordinal);
         StringAssert.Contains(user, $"Expression: {expression}\n");
-        using JsonDocument mapping = JsonDocument.Parse(user.Split("Button-name mapping (semantic key to supplied node name): ")[1].Split('\n')[0]);
-        Assert.AreEqual("Left parenthesis", mapping.RootElement.GetProperty("openParenthesisButton").GetString());
-        Assert.AreEqual("Natural log", mapping.RootElement.GetProperty("logBaseEButton").GetString());
-        Assert.AreEqual("Decimal separator", mapping.RootElement.GetProperty("decimalSeparatorButton").GetString());
-        StringAssert.Contains(user, "Available UI tasks: KeyboardInput, LeftClick, RightClick, LeftDblClick, Drag, MouseWheel, MouseHover, DefaultInvoke\n");
-        Assert.IsFalse(user.Contains("UnknownUiTask", StringComparison.Ordinal));
-        StringAssert.Contains(user, "Return {\"tokens\":[...],\"tasks\":[...]}");
         StringAssert.Contains(user, "Required plan prefix (must appear first, in this order):");
-        Assert.IsFalse(user.Contains("Recorded controls:", StringComparison.Ordinal));
-        Assert.IsFalse(user.Contains("Reusable tasks without a node:", StringComparison.Ordinal));
-        StringAssert.Contains(system, "it already includes Clear, so do not clear again");
-        StringAssert.Contains(system, "4.7 -> num4Button, decimalSeparatorButton, num7Button, equalButton");
-        StringAssert.Contains(system, "sqrt(2 * 3 + ln(8.5)) -> openParenthesisButton, num2Button, multiplyButton, num3Button, plusButton, num8Button, decimalSeparatorButton, num5Button, logBaseEButton, closeParenthesisButton, equalButton, squareRootButton, equalButton");
-        StringAssert.Contains(system, "pi is piButton, never digits");
-        StringAssert.Contains(system, "A simple argument such as ln(56.7) needs no parentheses");
-        StringAssert.Contains(system, "Whitespace does not determine grouping");
-        StringAssert.Contains(system, "Never press equalButton inside an unfinished surrounding expression");
-        StringAssert.Contains(system, "Each task object must contain exactly uiTaskName and nodeName -- never add text");
-        StringAssert.Contains(system, "return {\"tokens\": [...], \"tasks\": []}");
+        StringAssert.Contains(system, "Enter every digit separately; never use one button for a multi-digit number.");
+        StringAssert.Contains(system, "sqrt(12 + 34.5)           -> OpenParen 1 2 + 3 4 decimal 5 CloseParen SquareRoot");
+        StringAssert.Contains(system, "ln(sqrt(144) + 3)         -> OpenParen 1 4 4 SquareRoot + 3 CloseParen NaturalLog");
+        StringAssert.Contains(system, "Emit balanced grouping parentheses.");
     }
 
     [TestMethod]
@@ -111,76 +170,32 @@ public sealed class CalculatorPlanTests
     }
 
     [TestMethod]
-    public async Task MissingNestedFunctionButtonIsRejectedAfterRetries()
-    {
-        Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
-            Path.Combine(AppContext.BaseDirectory, "RecordedUiTasks"));
-        using var handler = new OllamaHandler(ResponseForNodes(new[] { "Seven", "Equals" }));
-        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
-
-        InvalidDataException error = await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
-            Program.RequestPlanAsync(client, "test-model", library, "ln(7)"));
-
-        StringAssert.Contains(error.Message, "require 'logBaseEButton'");
-        Assert.AreEqual(3, handler.RequestBodies.Count);
-    }
-
-    [TestMethod]
-    public async Task ReportedCompoundPlanIsRegeneratedWithoutGuessingParenthesisPlacement()
+    public async Task CompoundModelSequenceComposesRecordedPathsWithoutReordering()
     {
         const string expression = "square root of (34 * 4.7 * pi + ln(56.7))";
         Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
             Path.Combine(AppContext.BaseDirectory, "RecordedUiTasks"));
-        string[] faultyNodes = { "Open Navigation", "Scientific Calculator", "Clear", "Three", "Four",
-            "Multiply by", "Four", "Seven", "Multiply by", "Pi", "Plus", "Five", "Six", "Seven",
-            "Natural log", "Right parenthesis", "Equals", "Square root", "Equals" };
         string[] expectedNodes = { "Open Navigation", "Scientific Calculator", "Clear", "Left parenthesis",
             "Three", "Four", "Multiply by", "Four", "Decimal separator", "Seven", "Multiply by", "Pi",
             "Plus", "Five", "Six", "Decimal separator", "Seven", "Natural log", "Right parenthesis",
             "Equals", "Square root", "Equals" };
         using var handler = new OllamaHandler(ResponseForNodes(expectedNodes));
-        handler.Responses.Enqueue(ResponseForNodes(faultyNodes));
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
 
         Program.OllamaTaskPlan plan = await Program.RequestPlanAsync(client, "test-model", library, expression);
 
         CollectionAssert.AreEqual(expectedNodes, plan.Tasks.Select(task => task.NodeName).ToArray());
-        Assert.AreEqual(2, handler.RequestBodies.Count);
-        using JsonDocument retry = JsonDocument.Parse(handler.RequestBodies[1]);
-        JsonElement messages = retry.RootElement.GetProperty("messages");
-        Assert.AreEqual(4, messages.GetArrayLength());
-        Assert.AreEqual("assistant", messages[2].GetProperty("role").GetString());
-        Assert.AreEqual(ResponseForNodes(faultyNodes), messages[2].GetProperty("content").GetString());
-        StringAssert.Contains(messages[3].GetProperty("content").GetString()!, "parentheses must balance");
-        StringAssert.Contains(messages[1].GetProperty("content").GetString()!, expression);
+        Assert.AreEqual(1, handler.RequestBodies.Count);
         AutomationSkill skill = Program.ComposeSkill(plan, expression, library);
         Assert.AreEqual(library.StartupTasks.Count + expectedNodes.Length, skill.Tasks.Count);
         Assert.AreEqual("openParenthesisButton", skill.Tasks[library.StartupTasks.Count + 3]
             .Target!.Value.EnumerateArray().Last().GetProperty("automationId").GetString());
-    }
-
-    [DataTestMethod]
-    [DataRow("Left parenthesis", "Seven")]
-    [DataRow("Right parenthesis", "Left parenthesis")]
-    public async Task InvalidParenthesesRemainRejectedAfterThreeAttempts(string first, string second)
-    {
-        Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
-            Path.Combine(AppContext.BaseDirectory, "RecordedUiTasks"));
-        string[] nodes = first == "Left parenthesis" ? new[] { first, second } : new[] { first, second, "Seven" };
-        using var handler = new OllamaHandler(ResponseForNodes(nodes));
-        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
-
-        InvalidDataException error = await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
-            Program.RequestPlanAsync(client, "test-model", library, "(7)"));
-
-        StringAssert.Contains(error.Message, first == "Left parenthesis" ? "parentheses must balance" : "before its matching");
-        Assert.AreEqual(3, handler.RequestBodies.Count);
-        using JsonDocument final = JsonDocument.Parse(handler.RequestBodies[2]);
-        Assert.AreEqual(6, final.RootElement.GetProperty("messages").GetArrayLength());
+        CollectionAssert.AreEqual(expectedNodes, skill.Tasks.Skip(library.StartupTasks.Count)
+            .Select(task => task.Target!.Value.EnumerateArray().Last().GetProperty("name").GetString()).ToArray());
     }
 
     [TestMethod]
-    public async Task MissingDecimalSeparatorsAreStillRepairedWithoutRegeneration()
+    public async Task ModelSequenceIsNotRepairedOrRetried()
     {
         Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
             Path.Combine(AppContext.BaseDirectory, "RecordedUiTasks"));
@@ -189,9 +204,18 @@ public sealed class CalculatorPlanTests
 
         Program.OllamaTaskPlan plan = await Program.RequestPlanAsync(client, "test-model", library, "4.7 + 56.7");
 
-        CollectionAssert.AreEqual(new[] { "Four", "Decimal separator", "Seven", "Plus", "Five", "Six", "Decimal separator", "Seven", "Equals" },
+        CollectionAssert.AreEqual(new[] { "Four", "Seven", "Plus", "Five", "Six", "Seven", "Equals" },
             plan.Tasks.Select(task => task.NodeName).ToArray());
         Assert.AreEqual(1, handler.RequestBodies.Count);
+    }
+
+    [TestMethod]
+    public void ComposeSkillTrimsWhitespaceAroundLeafNodeNames()
+    {
+        AutomationSkill skill = Program.ComposeSkill(
+            Plan(("LeftClick", " num7Button ")), "7", Library(Button("num7Button")));
+
+        Assert.AreEqual("num7Button", skill.Tasks[^1].Target!.Value.EnumerateArray().Last().GetProperty("automationId").GetString());
     }
 
     private static string ResponseForNodes(string[] nodes) => JsonSerializer.Serialize(new
@@ -243,6 +267,17 @@ public sealed class CalculatorPlanTests
             Assert.AreEqual(2, library.TasksByNodeName["Seven"].Count);
             Assert.AreEqual(2, library.StartupTasks.Count);
             Assert.AreEqual(json, AutomationSkillJson.Serialize(new AutomationSkill { Tasks = library.StartupTasks }));
+
+            using var handler = new OllamaHandler(ResponseForNodes(new[] { "Seven" }));
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
+            await Program.RequestPlanAsync(client, "test-model", library, "7");
+            using JsonDocument request = JsonDocument.Parse(handler.RequestBody!);
+            string content = request.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!
+                .Replace("\r\n", "\n", StringComparison.Ordinal);
+            StringAssert.Contains(content,
+                "Buttons: [{\"name\":\"Other\",\"automationId\":null},{\"name\":\"Seven\",\"automationId\":\"num7Button\"}]\n");
+            CollectionAssert.AreEqual(new[] { new Program.RecordedButton("Other", null), new Program.RecordedButton("Seven", "num7Button") },
+                library.Buttons.ToArray());
 
             await File.WriteAllTextAsync(Path.Combine(directory, "nested", "buttons.winui-skill.json"),
                 AutomationSkillJson.Serialize(skill with { Tasks = skill.Tasks.Take(1).ToArray() }));
@@ -310,19 +345,6 @@ public sealed class CalculatorPlanTests
     {
         Assert.ThrowsException<InvalidDataException>(() =>
             Program.ComposeSkill(Plan((action, node)), "7", Library(Button("num7Button"))));
-    }
-
-    [TestMethod]
-    public void EmptyOversizedAndAmbiguousPlansAreRejected()
-    {
-        var library = Library(Button("num7Button"));
-        Assert.ThrowsException<InvalidDataException>(() => Program.ComposeSkill(Plan(), "7", library));
-        Assert.ThrowsException<InvalidDataException>(() => Program.ComposeSkill(
-            Plan(Enumerable.Repeat(("LeftClick", (string?)"num7Button"), 513).ToArray()), "7", library));
-        Assert.AreEqual(512, Program.ComposeSkill(
-            Plan(Enumerable.Repeat(("LeftClick", (string?)"num7Button"), 512).ToArray()), "7", library).Tasks.Count);
-        Assert.ThrowsException<InvalidDataException>(() => Program.ComposeSkill(
-            Plan(("LeftClick", "num7Button")), "7", Library(Button("num7Button"), Button("num7Button", "Other"))));
     }
 
     [TestMethod]
@@ -403,7 +425,10 @@ public sealed class CalculatorPlanTests
 
     private static Program.RecordedTaskLibrary Library(params AutomationSkillTask[] tasks) => new(
         new Dictionary<string, List<AutomationSkillTask>>(StringComparer.Ordinal) { ["num7Button"] = tasks.ToList() },
-        new List<AutomationSkillTask>(), new[] { "num7Button" }, Array.Empty<AutomationSkillTask>());
+        new List<AutomationSkillTask>(), new[] { "num7Button" }, Array.Empty<AutomationSkillTask>())
+    {
+        Buttons = new[] { new Program.RecordedButton("num7Button", "num7Button") }
+    };
 
     private static AutomationSkillTask Button(string? id, string name = "Calculator", int x = 0, string? leafName = null) => new()
     {
@@ -422,7 +447,6 @@ public sealed class CalculatorPlanTests
     {
         public string? RequestBody { get; private set; }
         public List<string> RequestBodies { get; } = new();
-        public Queue<string> Responses { get; } = new();
         public Uri? RequestUri { get; private set; }
         public HttpMethod? Method { get; private set; }
 
@@ -434,7 +458,7 @@ public sealed class CalculatorPlanTests
             Method = request.Method;
             return new HttpResponseMessage(status)
             {
-                Content = new StringContent(JsonSerializer.Serialize(new { message = new { role = "assistant", content = Responses.Count > 0 ? Responses.Dequeue() : content } }))
+                Content = new StringContent(JsonSerializer.Serialize(new { message = new { role = "assistant", content } }))
             };
         }
     }

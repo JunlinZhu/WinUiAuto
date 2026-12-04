@@ -2,8 +2,9 @@
 
 `Program.cs` loads unique leaf identifiers from every `*winui-skill.json` file
 under `RecordedUiTasks` (including subfolders), then asks for an expression.
-It sends the identifiers, recorded display labels/actions, `EnumUiTaskName` names,
-and expression to local Ollama with temperature 0.
+It sends the sorted recorded button names and automation IDs, expression, and required
+task prefix to local Ollama with temperature 0. Ollama's JSON Schema response format
+constrains the result to a task plan rather than explanatory prose.
 Ollama returns an ordered plan such as:
 
 ```json
@@ -75,11 +76,23 @@ parenthesis, equals, clear, and `decimalSeparatorButton` controls.
 Some controls, including `multiplyButton`, are recorded only in `mouseHover` tasks.
 The host prefers a matching recorded action, but can reuse a hover path for a click.
 
-Names use the leaf's `automationId`, falling back to its `name`. Unknown or ambiguous
-nodes and unsupported enum names are rejected. Repeated recordings of the same
-selector path are allowed even when coordinates differ. Keyboard input and wheel
+Every request sends the complete, sorted, deduplicated leaf-node list extracted from
+all `*winui-skill.json` files under `RecordedUiTasks`, including subfolders. The list
+is not filtered by expression: navigation, Scientific mode, power, and all other
+recorded controls remain available to Ollama. Controls absent from the recordings
+cannot be supplied.
+
+The prompt matches a button by its meaning or label, then tells Ollama to emit the
+exact `automationId` from that button's list entry, falling back to its exact `name`
+only when the ID is absent. It explicitly forbids shortening or inventing IDs (for
+example, `num3Button` must not become `num3`). Unknown or ambiguous nodes and
+unsupported enum names are rejected. Repeated recordings of the same selector path
+are allowed even when coordinates differ. Keyboard input and wheel
 tasks with a null node name require exactly one matching node-less recording;
 keyboard input, wheel, and drag parameters are never invented.
+If Ollama omits apostrophes from a returned button label, the host resolves the
+label only when that punctuation-insensitive match is unique, then uses its recorded
+automation ID. Ambiguous labels remain errors rather than being guessed.
 
 To add controls, export versioned skills from Studio into `RecordedUiTasks`, or use
 `--recorded-tasks` to select another folder. Ollama must omit the two launch tasks

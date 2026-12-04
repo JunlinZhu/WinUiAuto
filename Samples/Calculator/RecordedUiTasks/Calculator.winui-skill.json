@@ -112,7 +112,7 @@
       "offsetY": 0,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 2892
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -186,7 +186,7 @@
       "offsetY": 23,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 1486
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -295,7 +295,7 @@
       "offsetY": 19,
       "deltaX": 0,
       "deltaY": -1,
-      "delayBeforeMilliseconds": 1722
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -393,7 +393,7 @@
       "offsetY": 32,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 1898
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -491,7 +491,7 @@
       "offsetY": 31,
       "deltaX": 1,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 1660
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -589,7 +589,7 @@
       "offsetY": 41,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 1487
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -687,7 +687,7 @@
       "offsetY": 33,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 1453
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -771,7 +771,7 @@
       "offsetY": 61,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 1457
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -869,7 +869,7 @@
       "offsetY": 28,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3068
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -967,7 +967,7 @@
       "offsetY": 29,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3124
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1065,7 +1065,7 @@
       "offsetY": 26,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3990
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1163,7 +1163,7 @@
       "offsetY": 25,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4141
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1248,7 +1248,7 @@
       "offsetY": 23,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4616
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1333,7 +1333,7 @@
       "offsetY": 30,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4458
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1418,7 +1418,7 @@
       "offsetY": 41,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3260
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1515,7 +1515,7 @@
       "offsetY": 26,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3079
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1612,7 +1612,7 @@
       "offsetY": 35,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 7622
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1709,7 +1709,7 @@
       "offsetY": 19,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4004
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1806,7 +1806,7 @@
       "offsetY": 39,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3255
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -1903,7 +1903,7 @@
       "offsetY": 29,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 5232
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2000,7 +2000,7 @@
       "offsetY": 40,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4085
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2085,7 +2085,7 @@
       "offsetY": 34,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3977
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2170,7 +2170,7 @@
       "offsetY": 42,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4168
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2255,7 +2255,7 @@
       "offsetY": 22,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3682
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2340,7 +2340,7 @@
       "offsetY": 35,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3145
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2425,7 +2425,7 @@
       "offsetY": 40,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 5263
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2510,7 +2510,7 @@
       "offsetY": 24,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4730
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2595,7 +2595,7 @@
       "offsetY": 30,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 6081
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2693,7 +2693,7 @@
       "offsetY": 27,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3296
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -2791,7 +2791,7 @@
       "offsetY": 55,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4001
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -2889,7 +2889,7 @@
       "offsetY": 34,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 1384
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -2987,7 +2987,7 @@
       "offsetY": 33,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 754
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3084,7 +3084,7 @@
       "offsetY": 28,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 1856
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3181,7 +3181,7 @@
       "offsetY": 30,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3595
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3237,7 +3237,7 @@
       "offsetY": 31,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 0
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3293,7 +3293,7 @@
       "offsetY": 31,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 0
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3349,7 +3349,7 @@
       "offsetY": 31,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 0
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3405,7 +3405,7 @@
       "offsetY": 31,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 0
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3461,7 +3461,7 @@
       "offsetY": 31,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 0
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3517,7 +3517,7 @@
       "offsetY": 31,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 0
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3573,7 +3573,7 @@
       "offsetY": 31,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 0
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3629,7 +3629,7 @@
       "offsetY": 31,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 0
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3727,7 +3727,7 @@
       "offsetY": 38,
       "deltaX": 0,
       "deltaY": -1,
-      "delayBeforeMilliseconds": 1577
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -3848,7 +3848,7 @@
       "offsetY": 7,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 3494
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -3947,7 +3947,7 @@
       "offsetY": 24,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 5396
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -4046,7 +4046,7 @@
       "offsetY": 20,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 7308
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -4145,7 +4145,7 @@
       "offsetY": 20,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4347
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -4244,7 +4244,7 @@
       "offsetY": 21,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 6150
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -4343,7 +4343,7 @@
       "offsetY": 21,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 7018
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -4442,7 +4442,7 @@
       "offsetY": 25,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 5699
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -4541,7 +4541,7 @@
       "offsetY": 28,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 4814
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "mouseHover",
@@ -4640,7 +4640,7 @@
       "offsetY": 23,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 11253
+      "delayBeforeMilliseconds": 333
     },
     {
       "action": "leftClick",
@@ -4703,7 +4703,92 @@
       "offsetY": 21,
       "deltaX": 0,
       "deltaY": 0,
-      "delayBeforeMilliseconds": 2831
+      "delayBeforeMilliseconds": 333
+    },
+    {
+      "action": "drag",
+      "target": [
+        {
+          "controlType": "Pane",
+          "position": 0,
+          "className": "#32769",
+          "name": "Desktop 1",
+          "x": 0,
+          "y": 0,
+          "w": 2560,
+          "h": 1440,
+          "lx": 1579,
+          "ly": 1315
+        },
+        {
+          "controlType": "Window",
+          "position": 6,
+          "className": "ApplicationFrameWindow",
+          "name": "Calculator",
+          "x": 1310,
+          "y": 567,
+          "w": 1170,
+          "h": 788,
+          "lx": 269,
+          "ly": 748
+        },
+        {
+          "controlType": "Window",
+          "position": 2,
+          "className": "Windows.UI.Core.CoreWindow",
+          "name": "Calculator",
+          "x": 1318,
+          "y": 568,
+          "w": 1154,
+          "h": 779,
+          "lx": 261,
+          "ly": 747
+        },
+        {
+          "controlType": "Custom",
+          "position": 1,
+          "automationId": "NavView",
+          "x": 1318,
+          "y": 597,
+          "w": 1154,
+          "h": 750,
+          "lx": 261,
+          "ly": 718
+        },
+        {
+          "controlType": "Group",
+          "position": 1,
+          "className": "LandmarkTarget",
+          "x": 1318,
+          "y": 597,
+          "w": 1154,
+          "h": 750,
+          "lx": 261,
+          "ly": 718
+        },
+        {
+          "controlType": "Button",
+          "position": 11,
+          "automationId": "negateButton",
+          "className": "Button",
+          "name": "Positive negative",
+          "x": 1488,
+          "y": 1289,
+          "w": 164,
+          "h": 54,
+          "lx": 91,
+          "ly": 26
+        }
+      ],
+      "keyboardInputBase64": null,
+      "capsLock": false,
+      "numLock": false,
+      "scrollLock": false,
+      "offsetX": 84,
+      "offsetY": 23,
+      "deltaX": 2,
+      "deltaY": 0,
+      "delayBeforeMilliseconds": 333
     }
   ],
   "completionAssertions": []
