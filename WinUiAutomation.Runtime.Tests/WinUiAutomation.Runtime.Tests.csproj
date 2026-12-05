@@ -9,6 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\WinUiAutomation.Runtime\WinUiAutomation.Runtime.csproj" />
+    <ProjectReference Include="..\Samples\Calculator\Calculator.csproj" />
+    <None Include="..\Samples\Calculator\RecordedUiTasks\Calculator.winui-skill.json" Link="Calculator.library.json" TargetPath="Calculator.library.json" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="MSTest.TestAdapter" Version="4.5.3" />
     <PackageReference Include="MSTest.TestFramework" Version="4.5.3" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

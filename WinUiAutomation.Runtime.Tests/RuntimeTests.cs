@@ -140,7 +140,7 @@ public sealed class RuntimeTests
         var driver = new FakeDriver();
         var failure = new InvalidOperationException("Output failed.");
 
-        InvalidOperationException exception = Assert.ThrowsException<InvalidOperationException>(() =>
+        InvalidOperationException exception = ExceptionAssert.Throws<InvalidOperationException>(() =>
             new AutomationPlayback(driver).Play(
                 new[]
                 {

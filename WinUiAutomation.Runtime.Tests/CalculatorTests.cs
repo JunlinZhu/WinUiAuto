@@ -43,7 +43,7 @@ public sealed class CalculatorTests
         {
             Tasks = library.Tasks.Where(task => Id(task) != "multiplyButton").ToArray()
         };
-        InvalidDataException error = Assert.ThrowsException<InvalidDataException>(() => SkillComposer.Compose("7*8", withoutMultiply));
+        InvalidDataException error = ExceptionAssert.Throws<InvalidDataException>(() => SkillComposer.Compose("7*8", withoutMultiply));
 
         StringAssert.Contains(error.Message, "multiplyButton");
         Assert.IsFalse(error.Message.Contains("num7Button", StringComparison.Ordinal));
@@ -95,8 +95,8 @@ public sealed class CalculatorTests
         CollectionAssert.AreEqual(
             new[] { "clearButton", "logBase10Button", "num1Button", "plusButton", "num2Button", "equalButton" },
             result.Skill.Tasks.Select(Id).ToArray());
-        Assert.ThrowsException<ArgumentOutOfRangeException>(() => SkillComposer.Compose("log(0)", FullLibrary()));
-        Assert.ThrowsException<ArgumentOutOfRangeException>(() => SkillComposer.Compose("log(1-2)", FullLibrary()));
+        ExceptionAssert.Throws<ArgumentOutOfRangeException>(() => SkillComposer.Compose("log(0)", FullLibrary()));
+        ExceptionAssert.Throws<ArgumentOutOfRangeException>(() => SkillComposer.Compose("log(1-2)", FullLibrary()));
     }
 
     [TestMethod]
@@ -124,7 +124,7 @@ public sealed class CalculatorTests
         ComposedExpression result = SkillComposer.Compose("sqrt(1+3)", FullLibrary());
 
         Assert.AreEqual(2m, result.ExpectedResult);
-        Assert.ThrowsException<ArgumentOutOfRangeException>(() => SkillComposer.Compose("sqrt(0-1)", FullLibrary()));
+        ExceptionAssert.Throws<ArgumentOutOfRangeException>(() => SkillComposer.Compose("sqrt(0-1)", FullLibrary()));
     }
 
     [DataTestMethod]
@@ -157,15 +157,15 @@ public sealed class CalculatorTests
     [DataRow("sin(1)")]
     public void UnsupportedSyntaxIsRejected(string expression)
     {
-        Assert.ThrowsException<FormatException>(() => SkillComposer.Compose(expression, FullLibrary()));
+        ExceptionAssert.Throws<FormatException>(() => SkillComposer.Compose(expression, FullLibrary()));
     }
 
     [TestMethod]
     public void UnsafeArithmeticAndOversizedRequestsAreRejected()
     {
-        Assert.ThrowsException<DivideByZeroException>(() => SkillComposer.Compose("1/0", FullLibrary()));
-        Assert.ThrowsException<OverflowException>(() => SkillComposer.Compose("999999999999999999999999999999999", FullLibrary()));
-        Assert.ThrowsException<ArgumentException>(() => SkillComposer.Compose(new string('1', 257), FullLibrary()));
+        ExceptionAssert.Throws<DivideByZeroException>(() => SkillComposer.Compose("1/0", FullLibrary()));
+        ExceptionAssert.Throws<OverflowException>(() => SkillComposer.Compose("999999999999999999999999999999999", FullLibrary()));
+        ExceptionAssert.Throws<ArgumentException>(() => SkillComposer.Compose(new string('1', 257), FullLibrary()));
     }
 
     [TestMethod]
@@ -175,7 +175,7 @@ public sealed class CalculatorTests
         var tasks = library.Tasks.Where(task => Id(task) != "num7Button").ToList();
         tasks.Add(Button("num7Button", "Other application"));
 
-        InvalidDataException error = Assert.ThrowsException<InvalidDataException>(() => SkillComposer.Compose("7+1", library with { Tasks = tasks }));
+        InvalidDataException error = ExceptionAssert.Throws<InvalidDataException>(() => SkillComposer.Compose("7+1", library with { Tasks = tasks }));
 
         StringAssert.Contains(error.Message, "num7Button");
     }

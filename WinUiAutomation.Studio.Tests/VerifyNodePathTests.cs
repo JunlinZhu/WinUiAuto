@@ -14,7 +14,7 @@ public sealed class VerifyNodePathTests
         // An uninitialized driver fails before playback can send any input.
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            InvalidOperationException exception = await Assert.ThrowsExceptionAsync<InvalidOperationException>(
+            InvalidOperationException exception = await ExceptionAssert.ThrowsAsync<InvalidOperationException>(
                 async () => await VerifyNodePath.StartVerifyThread().WaitAsync(TimeSpan.FromSeconds(10)));
 
             Assert.AreEqual("UI automation is not initialized.", exception.Message);
@@ -51,15 +51,15 @@ public sealed class VerifyNodePathTests
 
             Assert.AreEqual(2, reports.Count);
             CollectionAssert.AreEqual(result.Tasks.ToArray(), reports.ToArray());
-            Assert.ThrowsException<InvalidOperationException>(() => _ = UiAutoLib.Automation);
+            ExceptionAssert.Throws<InvalidOperationException>(() => _ = UiAutoLib.Automation);
 
             var failure = new InvalidOperationException("Output failed.");
-            InvalidOperationException exception = await Assert.ThrowsExceptionAsync<InvalidOperationException>(
+            InvalidOperationException exception = await ExceptionAssert.ThrowsAsync<InvalidOperationException>(
                 async () => await VerifyNodePath.StartVerifyThread(_ => throw failure, initializeAutomation: true)
                     .WaitAsync(TimeSpan.FromSeconds(10)));
 
             Assert.AreSame(failure, exception);
-            Assert.ThrowsException<InvalidOperationException>(() => _ = UiAutoLib.Automation);
+            ExceptionAssert.Throws<InvalidOperationException>(() => _ = UiAutoLib.Automation);
         }
         finally
         {

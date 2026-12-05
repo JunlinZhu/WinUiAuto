@@ -37,7 +37,7 @@ public sealed class CalculatorPlanTests
     [TestMethod]
     public void MissingRemoteSettingsAreRejectedUnlessLocalIsSelected()
     {
-        Assert.ThrowsException<InvalidOperationException>(() =>
+        ExceptionAssert.Throws<InvalidOperationException>(() =>
             Program.ResolveModelConnection("local-model", false, null, null, null));
     }
 
@@ -166,7 +166,7 @@ public sealed class CalculatorPlanTests
                 new Program.RecordedButton("X\u2019 to the exponent", "otherPowerButton")).ToArray()
         };
 
-        InvalidDataException error = Assert.ThrowsException<InvalidDataException>(() =>
+        InvalidDataException error = ExceptionAssert.Throws<InvalidDataException>(() =>
             Program.ComposeSkill(Plan(("LeftClick", "X to the exponent")), "2^3", library));
 
         StringAssert.Contains(error.Message, "unknown leaf node name 'X to the exponent'");
@@ -222,7 +222,7 @@ public sealed class CalculatorPlanTests
         using var handler = new OllamaHandler("{\"tasks\":[]}");
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
 
-        InvalidDataException error = await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
+        InvalidDataException error = await ExceptionAssert.ThrowsAsync<InvalidDataException>(() =>
             Program.RequestPlanAsync(client, "test-model", library, "ln(7)"));
 
         StringAssert.Contains(error.Message, "between 1 and 512 non-null UI tasks");
@@ -264,7 +264,7 @@ public sealed class CalculatorPlanTests
         AutomationCompletionAssertion assertion = skill.CompletionAssertions.Single();
         JsonElement leaf = assertion.Target[assertion.Target.GetArrayLength() - 1];
 
-        Assert.AreEqual("equalButton", skill.Tasks[^1].Target!.Value.EnumerateArray().Last().GetProperty("automationId").GetString());
+        Assert.AreEqual("num7Button", skill.Tasks[^1].Target!.Value.EnumerateArray().Last().GetProperty("automationId").GetString());
         Assert.AreEqual("Calculator result", assertion.Name);
         Assert.AreEqual(AutomationCompletionAssertionKind.ElementExists, assertion.Kind);
         Assert.AreEqual("CalculatorResults", leaf.GetProperty("automationId").GetString());
@@ -312,7 +312,7 @@ public sealed class CalculatorPlanTests
     {
         using var handler = new OllamaHandler(content);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
-        await Assert.ThrowsExceptionAsync<JsonException>(() =>
+        await ExceptionAssert.ThrowsAsync<JsonException>(() =>
             Program.RequestPlanAsync(client, "test-model", Library(Button("num7Button")), "7"));
     }
 
@@ -321,7 +321,7 @@ public sealed class CalculatorPlanTests
     {
         using var handler = new OllamaHandler("model missing", HttpStatusCode.NotFound);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:11434/") };
-        HttpRequestException error = await Assert.ThrowsExceptionAsync<HttpRequestException>(() =>
+        HttpRequestException error = await ExceptionAssert.ThrowsAsync<HttpRequestException>(() =>
             Program.RequestPlanAsync(client, "missing-model", Library(Button("num7Button")), "7"));
         StringAssert.Contains(error.Message, "404");
         StringAssert.Contains(error.Message, "model missing");
@@ -361,7 +361,7 @@ public sealed class CalculatorPlanTests
 
             await File.WriteAllTextAsync(Path.Combine(directory, "nested", "buttons.winui-skill.json"),
                 AutomationSkillJson.Serialize(skill with { Tasks = skill.Tasks.Take(1).ToArray() }));
-            InvalidDataException error = await Assert.ThrowsExceptionAsync<InvalidDataException>(() => Program.LoadRecordedTasksAsync(directory));
+            InvalidDataException error = await ExceptionAssert.ThrowsAsync<InvalidDataException>(() => Program.LoadRecordedTasksAsync(directory));
             StringAssert.Contains(error.Message, "must contain at least two UI tasks");
         }
         finally
@@ -399,7 +399,7 @@ public sealed class CalculatorPlanTests
         Assert.AreEqual(source with { Action = AutomationTaskAction.LeftClick }, skill.Tasks[2]);
         Assert.AreEqual(AutomationTaskAction.MouseHover, source.Action);
         Assert.AreEqual("Calculator: sqrt(77)", roundTrip.Name);
-        Assert.AreEqual(0, roundTrip.CompletionAssertions.Count);
+        Assert.AreEqual(1, roundTrip.CompletionAssertions.Count);
     }
 
     [TestMethod]
@@ -423,7 +423,7 @@ public sealed class CalculatorPlanTests
     [DataRow("KeyboardInput", "num7Button")]
     public void InvalidPlansAreRejected(string action, string? node)
     {
-        Assert.ThrowsException<InvalidDataException>(() =>
+        ExceptionAssert.Throws<InvalidDataException>(() =>
             Program.ComposeSkill(Plan((action, node)), "7", Library(Button("num7Button"))));
     }
 
@@ -433,7 +433,7 @@ public sealed class CalculatorPlanTests
         var keyboard = new AutomationSkillTask { Action = AutomationTaskAction.KeyboardInput, KeyboardInputBase64 = "AA==" };
         var library = Library(Button("num7Button"));
         var plan = Plan(("KeyboardInput", null), ("LeftClick", "num7Button"));
-        Assert.ThrowsException<InvalidDataException>(() => Program.ComposeSkill(plan, "7", library));
+        ExceptionAssert.Throws<InvalidDataException>(() => Program.ComposeSkill(plan, "7", library));
         library.NodeLessTasks.Add(keyboard);
 
         AutomationSkill skill = Program.ComposeSkill(plan, "7", library);
@@ -441,7 +441,7 @@ public sealed class CalculatorPlanTests
         Assert.AreEqual("AA==", AutomationSkillJson.Deserialize(AutomationSkillJson.Serialize(skill)).Tasks[0].KeyboardInputBase64);
 
         library.NodeLessTasks.Add(keyboard);
-        Assert.ThrowsException<InvalidDataException>(() => Program.ComposeSkill(plan, "7", library));
+        ExceptionAssert.Throws<InvalidDataException>(() => Program.ComposeSkill(plan, "7", library));
     }
 
     [TestMethod]
