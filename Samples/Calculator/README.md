@@ -27,6 +27,9 @@ result to a task plan rather than explanatory prose. The model returns an ordere
    `RecordedUiTasks`. The recorded startup tasks and selector paths are preserved.
 5. It starts `WinUiAutomation.Studio` as the runner with the composed
    `winui-skill.json`, which executes the tasks as Windows UI automation.
+6. After the final click, Studio locates the Calculator result by its recorded
+   `CalculatorResults` automation ID and prints the element's name or value, for
+   example `Calculator result: Display is 138`.
 
 The host first copies the recording's first two tasks unchanged (Search click and
 Calculator launch), then appends Ollama's plan. When multiple recordings exist,

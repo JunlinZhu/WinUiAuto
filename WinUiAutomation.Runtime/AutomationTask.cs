@@ -64,7 +64,7 @@ public sealed record PlaybackOptions
     public RetryPolicy LocateRetry { get; init; } = new();
     public StabilityPolicy Stability { get; init; } = new();
     public TimeSpan InitialDelay { get; init; } = TimeSpan.FromSeconds(3);
-    public TimeSpan PostActionDelay { get; init; } = TimeSpan.FromSeconds(1);
+    public TimeSpan PostActionDelay { get; init; } = TimeSpan.FromMilliseconds(250);
     public TimeSpan MaximumTaskDelay { get; init; } = TimeSpan.FromSeconds(30);
     public bool FlashDuringStabilityChecks { get; init; } = true;
     public bool UseSameBoundsParentFallback { get; init; } = true;

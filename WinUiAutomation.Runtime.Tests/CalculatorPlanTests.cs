@@ -255,6 +255,26 @@ public sealed class CalculatorPlanTests
     }
 
     [TestMethod]
+    public async Task ComposedSkillQueriesCalculatorResultByAutomationIdWithoutDynamicName()
+    {
+        Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
+            Path.Combine(AppContext.BaseDirectory, "RecordedUiTasks"));
+
+        AutomationSkill skill = Program.ComposeSkill(Plan(("LeftClick", "num7Button")), "7", library);
+        AutomationCompletionAssertion assertion = skill.CompletionAssertions.Single();
+        JsonElement leaf = assertion.Target[assertion.Target.GetArrayLength() - 1];
+
+        Assert.AreEqual("equalButton", skill.Tasks[^1].Target!.Value.EnumerateArray().Last().GetProperty("automationId").GetString());
+        Assert.AreEqual("Calculator result", assertion.Name);
+        Assert.AreEqual(AutomationCompletionAssertionKind.ElementExists, assertion.Kind);
+        Assert.AreEqual("CalculatorResults", leaf.GetProperty("automationId").GetString());
+        Assert.IsFalse(leaf.TryGetProperty("name", out _));
+        AutomationSkill roundTrip = AutomationSkillJson.Deserialize(AutomationSkillJson.Serialize(skill));
+        Assert.AreEqual("CalculatorResults", roundTrip.CompletionAssertions.Single().Target
+            [roundTrip.CompletionAssertions.Single().Target.GetArrayLength() - 1].GetProperty("automationId").GetString());
+    }
+
+    [TestMethod]
     public async Task ModelSequenceIsNotRepairedOrRetried()
     {
         Program.RecordedTaskLibrary library = await Program.LoadRecordedTasksAsync(
@@ -437,7 +457,10 @@ public sealed class CalculatorPlanTests
             },
             new List<AutomationSkillTask>(),
             new[] { "sinButton", "trigButton" },
-            Array.Empty<AutomationSkillTask>());
+            Array.Empty<AutomationSkillTask>())
+        {
+            CalculatorResultTarget = CalculatorResultTarget()
+        };
 
         AutomationSkill skill = Program.ComposeSkill(
             Plan(("LeftClick", "sinButton")), "sin(90)", library);
@@ -487,8 +510,15 @@ public sealed class CalculatorPlanTests
         new Dictionary<string, List<AutomationSkillTask>>(StringComparer.Ordinal) { ["num7Button"] = tasks.ToList() },
         new List<AutomationSkillTask>(), new[] { "num7Button" }, Array.Empty<AutomationSkillTask>())
     {
-        Buttons = new[] { new Program.RecordedButton("num7Button", "num7Button") }
+        Buttons = new[] { new Program.RecordedButton("num7Button", "num7Button") },
+        CalculatorResultTarget = CalculatorResultTarget()
     };
+
+    private static JsonElement CalculatorResultTarget() => JsonSerializer.SerializeToElement(new object[]
+    {
+        new { controlType = "Window", name = "Calculator", position = 2 },
+        new { controlType = "Text", automationId = "CalculatorResults", name = "Display is 3", position = 2 }
+    });
 
     private static AutomationSkillTask Button(string? id, string name = "Calculator", int x = 0, string? leafName = null) => new()
     {

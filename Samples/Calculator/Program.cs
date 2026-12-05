@@ -16,6 +16,7 @@ namespace Calculator;
 internal static class Program
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+    private const string CalculatorResultAutomationId = "CalculatorResults";
     public enum EnumUiTaskName : uint { UnknownUiTask = 3000, KeyboardInput, LeftClick, RightClick, LeftDblClick, Drag, MouseWheel, MouseHover, DefaultInvoke }
     public static async Task<int> Main(string[] args)
     {
@@ -65,6 +66,7 @@ internal static class Program
         var names = new HashSet<string>(StringComparer.Ordinal);
         var buttons = new HashSet<RecordedButton>();
         var nodeLess = new List<AutomationSkillTask>();
+        JsonElement? calculatorResultTarget = null;
         AutomationSkillTask[] startup = [];
         foreach (string file in files)
         {
@@ -76,6 +78,9 @@ internal static class Program
             }
             foreach (AutomationSkillTask task in skill.Tasks)
             {
+                if (GetLeafAutomationId(task) == CalculatorResultAutomationId && task.Target is JsonElement resultTarget)
+                    calculatorResultTarget = resultTarget.Clone();
+
                 (string? name, string? id) = GetLeafNodeNames(task);
                 if (name is null) { nodeLess.Add(task); continue; }
                 names.Add(name);
@@ -92,7 +97,8 @@ internal static class Program
         return new(tasks, nodeLess, names.OrderBy(n => n, StringComparer.Ordinal).ToArray(), startup)
         {
             PreferredNodeNamesByAutomationId = ids,
-            Buttons = buttons.OrderBy(b => b.Name, StringComparer.Ordinal).ThenBy(b => b.AutomationId, StringComparer.Ordinal).ToArray()
+            Buttons = buttons.OrderBy(b => b.Name, StringComparer.Ordinal).ThenBy(b => b.AutomationId, StringComparer.Ordinal).ToArray(),
+            CalculatorResultTarget = calculatorResultTarget
         };
         void Add(string name, AutomationSkillTask task)
         {
@@ -296,6 +302,8 @@ internal static class Program
     internal static AutomationSkill ComposeSkill(OllamaTaskPlan plan, string expression, RecordedTaskLibrary library)
     {
         if (plan.Tasks is null || plan.Tasks.Count is < 1 or > 512) throw new InvalidDataException("Ollama must return between 1 and 512 UI tasks.");
+        JsonElement resultTarget = library.CalculatorResultTarget
+            ?? throw new InvalidDataException("The recorded tasks must include a CalculatorResults target to query the final result.");
         var result = new List<AutomationSkillTask>(library.StartupTasks);
         bool trigAdded = false;
         foreach (OllamaUiTask item in plan.Tasks)
@@ -335,7 +343,31 @@ internal static class Program
             result.Add(source with { Action = action });
             if (nodeName == "trigButton") trigAdded = true;
         }
-        return new AutomationSkill { Name = $"Calculator: {expression}", Description = "Composed from recorded UI task node paths.", Tasks = result };
+        return new AutomationSkill
+        {
+            Name = $"Calculator: {expression}",
+            Description = "Composed from recorded UI task node paths.",
+            Tasks = result,
+            CompletionAssertions =
+            [
+                new AutomationCompletionAssertion
+                {
+                    Name = "Calculator result",
+                    Kind = AutomationCompletionAssertionKind.ElementExists,
+                    Target = CreateResultQueryTarget(resultTarget),
+                    TimeoutMilliseconds = 5000
+                }
+            ]
+        };
+    }
+
+    private static JsonElement CreateResultQueryTarget(JsonElement target)
+    {
+        if (JsonNode.Parse(target.GetRawText()) is not JsonArray path || path.Count == 0 || path[^1] is not JsonObject leaf)
+            throw new InvalidDataException("The recorded CalculatorResults target must be a non-empty node path.");
+
+        leaf.Remove("name");
+        return JsonSerializer.SerializeToElement(path);
     }
 
     private static bool IsTrig(string? name, RecordedTaskLibrary library) => name is not null &&
@@ -427,6 +459,7 @@ internal static class Program
     {
         public IReadOnlyDictionary<string, string> PreferredNodeNamesByAutomationId { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
         public IReadOnlyList<RecordedButton> Buttons { get; init; } = Array.Empty<RecordedButton>();
+        public JsonElement? CalculatorResultTarget { get; init; }
     }
     internal sealed record RecordedButton(string Name, string? AutomationId);
     internal sealed record ModelConnection(Uri Endpoint, string? ApiKey, string Model, string ProviderName, bool IsOllama);

@@ -5,6 +5,7 @@
     using System.IO;
     using System.Runtime.InteropServices;
     using System.Text.Json;
+    using UiAutomation.Windows;
     using WinUiAutomation.Runtime;
 
     class Program
@@ -24,12 +25,33 @@
 
                 try
                 {
-                    RecordedUiTask.ReadRecordedUiTask(args[0]);
-                    PlaybackResult result = VerifyNodePath.StartVerifyThread(
-                        taskCompleted: task => Console.WriteLine(FormatTaskResult(task)),
-                        initializeAutomation: true).GetAwaiter().GetResult();
-                    Console.WriteLine($"Playback finished: {result.SucceededCount}/{result.Tasks.Count} tasks succeeded; canceled: {result.WasCanceled}.");
-                    return !result.WasCanceled && result.SucceededCount == result.Tasks.Count ? 0 : 1;
+                    AutomationSkill skill = AutomationSkillJson.Deserialize(File.ReadAllText(args[0]));
+                    using var automation = new WinUiAutomation();
+                    SkillRunResult result = new AutomationSkillRunner(automation).Run(
+                        skill,
+                        taskCompleted: task => Console.WriteLine(FormatTaskResult(task)));
+                    foreach (CompletionAssertionResult assertion in result.CompletionAssertions)
+                    {
+                        Console.WriteLine($"Assertion {assertion.Assertion.Name ?? assertion.Assertion.Kind.ToString()}: {assertion.Status}");
+                        if (assertion.Assertion.Name == "Calculator result")
+                        {
+                            string? text = assertion.LastLocateResult.TargetState?.Name;
+                            string? value = assertion.LastLocateResult.TargetState?.Value;
+                            string? resultText = !string.IsNullOrWhiteSpace(text) ? text : value;
+                            if (!result.PlaybackSucceeded || assertion.Status != CompletionAssertionStatus.Succeeded || string.IsNullOrWhiteSpace(resultText))
+                            {
+                                Console.Error.WriteLine("Unable to read the Calculator result text.");
+                                return 1;
+                            }
+
+                            Console.WriteLine($"Calculator result: {EscapeConsoleText(resultText)}");
+                        }
+                    }
+
+                    if (result.Error is SkillRunError error)
+                        Console.Error.WriteLine($"Skill failed ({error.Type}): {error.Message}");
+                    Console.WriteLine($"Playback finished: {result.Playback.SucceededCount}/{result.Playback.Tasks.Count} tasks succeeded; canceled: {result.WasCanceled}.");
+                    return result.Succeeded ? 0 : 1;
                 }
                 catch (Exception exception)
                 {

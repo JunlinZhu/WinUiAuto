@@ -109,7 +109,8 @@ public sealed class AutomationSkillRunner
         AutomationSkill skill,
         PlaybackOptions? playbackOptions = null,
         IProgress<PlaybackProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<PlaybackTaskResult>? taskCompleted = null)
     {
         ArgumentNullException.ThrowIfNull(skill);
         AutomationSkill validatedSkill;
@@ -117,7 +118,7 @@ public sealed class AutomationSkillRunner
         {
             validatedSkill = AutomationSkillJson.Deserialize(AutomationSkillJson.Serialize(skill));
             automation.ValidateRootWindow(runnerOptions.RootWindow);
-            PlaybackResult playbackResult = playback.Play(validatedSkill.ToSequence(), playbackOptions, progress, cancellationToken);
+            PlaybackResult playbackResult = playback.Play(validatedSkill.ToSequence(), playbackOptions, progress, cancellationToken, taskCompleted);
             var assertionResults = new List<CompletionAssertionResult>(validatedSkill.CompletionAssertions.Count);
 
             if (!playbackResult.WasCanceled)
