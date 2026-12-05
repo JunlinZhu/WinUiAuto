@@ -31,6 +31,8 @@ msbuild .\WinUiAuto.sln /t:Restore,Build /p:Configuration=Release /p:Platform=x6
 
 The same commands are run by [GitHub Actions](.github/workflows/build.yml). Legacy projects are kept in `UieFinder.sln`; the supported package and automation projects are in `WinUiAuto.sln`.
 
+Studio shares the native output folder for x64 and x86 builds. Its clean targets leave the shared `UiAutoLib.dll` to the native project, so Visual Studio's per-project **Rebuild All** does not delete it before dependent projects copy it.
+
 ## Studio recording workflows
 
 Build the native x64 library and managed solution using the commands above, then launch `WinUiAutomation.Studio.exe` from the solution's x64 Release output. Recording and playback require an interactive, unlocked Windows desktop. In Studio, use **Record** to capture actions, select recorded tasks to inspect their node paths, use **Verify** from the node-path text box's context menu to check a path, and use **Play** to replay the recording.
@@ -73,6 +75,63 @@ dotnet run --project .\WinUiAutomation.McpServer\WinUiAutomation.McpServer.cspro
 6. Check the `run_skill` result and any errors before relying on the workflow. A non-dry run performs real UI actions. Keep the desktop unlocked and review the skill before allowing execution.
 
 The MCP server provides the execution tools; the AI client supplies the model and workflow. See [`WinUiAutomation.McpServer`](WinUiAutomation.McpServer/README.md) for hosting notes and [`WinUiAutomation.Runtime`](WinUiAutomation.Runtime/README.md) for the skill format and playback options.
+
+### 3. Run a saved skill directly cmd window
+
+An AI client with permission to execute local commands can run Studio as a console skill runner:
+
+```powershell
+$runner = Start-Process .\x64\Release\WinUiAutomation.Studio.exe -ArgumentList '"C:\skills\SearchCopilot.winui-skill.json"' -NoNewWindow -Wait -PassThru
+$runner.ExitCode
+```
+
+From an interactive Command Prompt (`cmd.exe`), use `start /wait`:
+
+```cmd
+start "" /wait "C:\src\WinUiAuto\x64\Release\WinUiAutomation.Studio.exe" "C:\skills\SearchCopilot.winui-skill.json"
+```
+
+Studio remains a GUI-subsystem executable so normal launches do not open an extra console window. Interactive `cmd.exe` does not wait when it is invoked directly; playback output can obscure the prompt that was already displayed, making a keypress appear necessary. `start /wait` waits for playback and cleanup before displaying the next prompt. The empty `""` argument is the window-title placeholder required before a quoted executable path.
+
+Pass exactly one file path ending in `skill.json` (including `.winui-skill.json`). Studio loads the recording and uses the same playback as **Play**, without opening its WPF window. The process waits for playback, writes task statuses and a summary to stdout, and writes load or execution errors to stderr. Exit codes are `0` for successful playback, `1` for errors, failed tasks, or cancellation, and `2` for invalid runner arguments. With no skill-file argument, Studio opens normally. Clients should wait for the process to exit and capture both output streams.
+
+Each task result is written and flushed as that task completes, before the next task runs, rather than buffered until playback ends. Output includes the action and the target UI element's type and name when available, for example `Task 3: LeftClick on Button "Seven": Succeeded`. Tasks without a target, such as keyboard input, display the action and status without exposing the recorded keystrokes. Native automation is initialized and disposed on the playback STA thread; after cleanup, the runner writes its summary and exits.
+
+This runner sends real mouse and keyboard input and requires an interactive, unlocked desktop. Review skills before allowing execution. Like Studio's **Play**, it replays tasks only; use MCP `run_skill` when you also need completion assertions or dry-run options.
+
+## Calculator expression chat sample
+
+See [`Samples\Calculator`](Samples/Calculator/README.md) for a console host that uses a
+configured OpenAI-compatible endpoint by default or local Ollama with `--local`, a
+registrable `Modelfile`, and an `evaluate-expression` agent skill. It composes
+expression-specific skill JSON from the model's action/name plan and recorded node paths,
+then automatically runs Studio. Missing recorded controls are rejected;
+the supplied library currently supports digits 1 and 2, plus, and equals.
+
+### Why combine AI with recorded node paths?
+
+This scenario demonstrates a useful division of responsibility for Windows UI
+automation: AI interprets a user's intent and chooses an ordered sequence of semantic
+controls, while WinUiAuto supplies the trusted, machine-specific node paths and performs
+the interaction. The model does not need to know screen coordinates or invent selectors;
+it can only request controls that were previously recorded and approved.
+
+This is helpful when:
+
+- users express tasks naturally, without an engineer hand-authoring a separate
+  automation script for every expression or variation;
+- the same recorded UI targets can be reused across many AI-generated workflows;
+- model output can adapt the order and number of clicks while the host preserves the
+  recorded selectors, actions, timing, and startup steps;
+- generated skills remain inspectable JSON that can be validated, reviewed, logged, and
+  replayed through the existing Studio or runtime tooling; and
+- new workflows can be prototyped by recording the required controls once, then adding
+  prompt rules instead of implementing a new UI locator for each intent.
+
+The recorded library is the safety boundary: the model cannot create a reliable path to
+an unrecorded control, and invalid or ambiguous responses are rejected before playback.
+Recordings still need to be reviewed for the target Windows version and application,
+and AI output should not be treated as proof that the intended result was correct.
 
 ## Package
 

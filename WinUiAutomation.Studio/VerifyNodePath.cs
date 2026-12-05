@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using WinUiAutomation.Runtime;
 
 namespace WinUiAutomation.Studio
@@ -10,22 +11,36 @@ namespace WinUiAutomation.Studio
     {
         static Thread s_threadVerify = null;
         static CancellationTokenSource s_playbackCancellation;
+        static Task<PlaybackResult> s_playbackTask;
 
         static string s_strPathToVerify;
 
-        public static void StartVerifyThread()
+        public static Task<PlaybackResult> StartVerifyThread(Action<PlaybackTaskResult> taskCompleted = null, bool initializeAutomation = false)
         {
             if (s_threadVerify?.IsAlive == true)
             {
-                return;
+                return s_playbackTask;
             }
 
             s_playbackCancellation = new CancellationTokenSource();
             CancellationTokenSource playbackCancellation = s_playbackCancellation;
-            s_threadVerify = new Thread(() => PlayRecordedUiTasks(playbackCancellation));
+            var completion = new TaskCompletionSource<PlaybackResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            s_playbackTask = completion.Task;
+            s_threadVerify = new Thread(() =>
+            {
+                try
+                {
+                    completion.SetResult(PlayRecordedUiTasks(playbackCancellation, taskCompleted, initializeAutomation));
+                }
+                catch (Exception exception)
+                {
+                    completion.SetException(exception);
+                }
+            });
             s_threadVerify.IsBackground = true;
             s_threadVerify.SetApartmentState(ApartmentState.STA);
             s_threadVerify.Start();
+            return completion.Task;
         }
 
         public static void StopVerifyThread()
@@ -71,10 +86,15 @@ namespace WinUiAutomation.Studio
             }
         }
 
-        private static void PlayRecordedUiTasks(CancellationTokenSource playbackCancellation)
+        private static PlaybackResult PlayRecordedUiTasks(CancellationTokenSource playbackCancellation, Action<PlaybackTaskResult> taskCompleted, bool initializeAutomation)
         {
             try
             {
+                if (initializeAutomation)
+                {
+                    UiAutoLib.Init();
+                }
+
                 List<RecordedUiTask> recordedTasks;
                 lock (RecordedUiTask.s_lockRecordedUi)
                 {
@@ -87,19 +107,31 @@ namespace WinUiAutomation.Studio
                     tasks.Add(task.ToAutomationTask(MainWindow.s_removeName, MainWindow.s_removeClassName, MainWindow.s_removeAutoId));
                 }
 
-                var progress = new Progress<PlaybackProgress>(update => MainWindow.ScrollToTask(recordedTasks[update.Index]));
+                IProgress<PlaybackProgress> progress = MainWindow.s_mainWin == null
+                    ? null
+                    : new Progress<PlaybackProgress>(update => MainWindow.ScrollToTask(recordedTasks[update.Index]));
                 var playback = new AutomationPlayback(UiAutoLib.Automation);
-                playback.Play(tasks, progress: progress, cancellationToken: playbackCancellation.Token);
+                return playback.Play(tasks, progress: progress, cancellationToken: playbackCancellation.Token, taskCompleted: taskCompleted);
             }
             finally
             {
-                MainWindow.FinishedPlaying();
-                if (ReferenceEquals(s_playbackCancellation, playbackCancellation))
+                try
                 {
-                    s_threadVerify = null;
-                    s_playbackCancellation = null;
+                    if (initializeAutomation)
+                    {
+                        UiAutoLib.UnInit();
+                    }
                 }
-                playbackCancellation.Dispose();
+                finally
+                {
+                    MainWindow.FinishedPlaying();
+                    if (ReferenceEquals(s_playbackCancellation, playbackCancellation))
+                    {
+                        s_threadVerify = null;
+                        s_playbackCancellation = null;
+                    }
+                    playbackCancellation.Dispose();
+                }
             }
         }
     }

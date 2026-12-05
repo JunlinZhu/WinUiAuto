@@ -54,3 +54,5 @@ Desktop.ini
 Debug/
 Release/
 WinUIA_VSIX/UIPlayerBin/
+/docs/start-hear.html
+/__pycache__/Run_WinUiAutomation_SkillRunner.cpython-311.pyc

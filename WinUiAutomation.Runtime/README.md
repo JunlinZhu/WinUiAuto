@@ -28,6 +28,8 @@ PlaybackResult result = playback.Play(sequence, cancellationToken: cancellationT
 
 `PlaybackOptions` controls the initial delay, locate retries, stable-bounds checks, post-action delay, maximum recorded task delay, and same-bounds parent fallback. Recorded task delays are capped at 30 seconds by default so long recorder idle periods do not stall playback. `PlaybackResult` reports each task as succeeded, not found, unstable, or canceled. Use `IAutomationDriver` to test workflows without a live desktop.
 
+Pass `taskCompleted` to `Play` to receive each task result synchronously on the playback thread, before playback advances to the next task. This includes failed and canceled tasks. Callback exceptions propagate to the caller.
+
 ## Versioned skill JSON
 
 `AutomationSkillJson` is the durable interchange format for Studio, runners, and agents. Version 2 adds completion assertions; version 1 remains readable. Node paths are embedded JSON arrays, action names are camel-case strings, delays are milliseconds, and keyboard input is explicitly Base64.

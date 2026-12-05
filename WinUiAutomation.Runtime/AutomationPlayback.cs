@@ -22,23 +22,31 @@ public sealed class AutomationPlayback
         AutomationSequence sequence,
         PlaybackOptions? options = null,
         IProgress<PlaybackProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<PlaybackTaskResult>? taskCompleted = null)
     {
         ArgumentNullException.ThrowIfNull(sequence);
-        return Play(sequence.Tasks, options, progress, cancellationToken);
+        return Play(sequence.Tasks, options, progress, cancellationToken, taskCompleted);
     }
 
     public PlaybackResult Play(
         IReadOnlyList<AutomationTask> tasks,
         PlaybackOptions? options = null,
         IProgress<PlaybackProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<PlaybackTaskResult>? taskCompleted = null)
     {
         ArgumentNullException.ThrowIfNull(tasks);
         options ??= new PlaybackOptions();
         Validate(options);
 
         var results = new List<PlaybackTaskResult>(tasks.Count);
+        void AddResult(PlaybackTaskResult result)
+        {
+            results.Add(result);
+            taskCompleted?.Invoke(result);
+        }
+
         using CancellationTokenRegistration registration = cancellationToken.Register(automation.AbortLocate);
         if (!Wait(options.InitialDelay, cancellationToken))
         {
@@ -60,7 +68,7 @@ public sealed class AutomationPlayback
             }
             if (!Wait(taskDelay, cancellationToken))
             {
-                results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, false, 0));
+                AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, false, 0));
                 return new PlaybackResult(results.AsReadOnly(), true);
             }
             previousTaskTimer.Restart();
@@ -69,7 +77,7 @@ public sealed class AutomationPlayback
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, false, 0));
+                    AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, false, 0));
                     return new PlaybackResult(results.AsReadOnly(), true);
                 }
 
@@ -77,7 +85,7 @@ public sealed class AutomationPlayback
                 {
                     automation.SendKeyboardInput(task.KeyboardInput ?? string.Empty, task.CapsLock, task.NumLock, task.ScrollLock);
                 }
-                results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Succeeded, lastBounds, false, 0) { InputSent = !options.DryRun });
+                AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Succeeded, lastBounds, false, 0) { InputSent = !options.DryRun });
                 continue;
             }
 
@@ -85,7 +93,7 @@ public sealed class AutomationPlayback
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, false, 0));
+                    AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, false, 0));
                     return new PlaybackResult(results.AsReadOnly(), true);
                 }
 
@@ -93,26 +101,26 @@ public sealed class AutomationPlayback
                 {
                     automation.PerformMouseAction(UiAction.MouseWheel, lastBounds, task.OffsetX, task.OffsetY, task.DeltaX, task.DeltaY);
                 }
-                results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Succeeded, lastBounds, false, 0) { InputSent = !options.DryRun });
+                AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Succeeded, lastBounds, false, 0) { InputSent = !options.DryRun });
                 continue;
             }
 
             LocateOutcome located = Locate(task.NodePath, options, cancellationToken);
             if (located.Canceled)
             {
-                results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, located.UsedParentFallback, located.Attempts));
+                AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, located.UsedParentFallback, located.Attempts));
                 return new PlaybackResult(results.AsReadOnly(), true);
             }
 
             if (cancellationToken.IsCancellationRequested)
             {
-                results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, located.UsedParentFallback, located.Attempts));
+                AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, located.UsedParentFallback, located.Attempts));
                 return new PlaybackResult(results.AsReadOnly(), true);
             }
 
             if (!located.Result.Found)
             {
-                results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.ElementNotFound, located.Result.Bounds, located.UsedParentFallback, located.Attempts));
+                AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.ElementNotFound, located.Result.Bounds, located.UsedParentFallback, located.Attempts));
                 continue;
             }
 
@@ -122,7 +130,7 @@ public sealed class AutomationPlayback
                 PlaybackTaskStatus status = cancellationToken.IsCancellationRequested
                     ? PlaybackTaskStatus.Canceled
                     : PlaybackTaskStatus.ElementNotStable;
-                results.Add(new PlaybackTaskResult(index, task, status, lastBounds, false, located.Attempts));
+                AddResult(new PlaybackTaskResult(index, task, status, lastBounds, false, located.Attempts));
                 if (status == PlaybackTaskStatus.Canceled)
                 {
                     return new PlaybackResult(results.AsReadOnly(), true);
@@ -132,7 +140,7 @@ public sealed class AutomationPlayback
 
             if (cancellationToken.IsCancellationRequested)
             {
-                results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, located.UsedParentFallback, located.Attempts));
+                AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, located.UsedParentFallback, located.Attempts));
                 return new PlaybackResult(results.AsReadOnly(), true);
             }
 
@@ -140,7 +148,7 @@ public sealed class AutomationPlayback
             {
                 automation.PerformMouseAction(task.ToUiAction(), lastBounds, task.OffsetX, task.OffsetY, task.DeltaX, task.DeltaY);
             }
-            results.Add(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Succeeded, lastBounds, located.UsedParentFallback, located.Attempts) { InputSent = !options.DryRun });
+            AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Succeeded, lastBounds, located.UsedParentFallback, located.Attempts) { InputSent = !options.DryRun });
             if (!Wait(options.PostActionDelay, cancellationToken))
             {
                 return new PlaybackResult(results.AsReadOnly(), true);
