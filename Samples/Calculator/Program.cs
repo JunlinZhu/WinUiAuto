@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Globalization;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -23,7 +24,7 @@ internal static class Program
             Options options = Options.Parse(args);
             if (options.Help)
             {
-                Console.WriteLine("Calculator [--expression \"1+2\"] [--recorded-tasks path] [--runner Studio.exe] [--model name] [--timeout-seconds 300]");
+                Console.WriteLine("Calculator [--local] [--expression \"1+2\"] [--recorded-tasks path] [--runner Studio.exe] [--model name] [--timeout-seconds 300]");
                 return 0;
             }
             string directory = options.RecordedTasksDirectory ?? FindRecordedTasksDirectory();
@@ -32,10 +33,16 @@ internal static class Program
             if (expression is null) { Console.Write("Expression: "); expression = Console.ReadLine(); }
             if (expression is null) return 0;
             ArgumentException.ThrowIfNullOrWhiteSpace(expression);
-            using var client = new HttpClient { BaseAddress = new Uri("http://localhost:11434/"), Timeout = TimeSpan.FromMinutes(10) };
-            OllamaTaskPlan plan = await RequestPlanAsync(client, options.Model, library, expression);
-            Console.WriteLine($"Ollama returned button sequence: {FormatButtonSequence(plan)}");
-            string path = Path.Combine("GeneratedSkills", CreateGeneratedSkillFileName(options.Model, expression));
+            ModelConnection connection = ResolveModelConnection(
+                options.Model,
+                options.Local,
+                Environment.GetEnvironmentVariable("WINUIAUTO_MODEL_API_KEY"),
+                Environment.GetEnvironmentVariable("WINUIAUTO_MODEL_ENDPOINT"),
+                Environment.GetEnvironmentVariable("WINUIAUTO_MODEL_NAME"));
+            using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            OllamaTaskPlan plan = await RequestPlanAsync(client, connection, library, expression);
+            Console.WriteLine($"{connection.ProviderName} returned button sequence: {FormatButtonSequence(plan)}");
+            string path = Path.Combine("GeneratedSkills", CreateGeneratedSkillFileName(connection.Model, expression));
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             await File.WriteAllTextAsync(path, AutomationSkillJson.Serialize(ComposeSkill(plan, expression, library)));
             Console.WriteLine($"Composed skill: {Path.GetFullPath(path)}");
@@ -104,7 +111,10 @@ internal static class Program
         return (id, id);
     }
     private static string? GetAutomationId(JsonElement node) => node.TryGetProperty("automationId", out JsonElement id) && id.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(id.GetString()) ? id.GetString() : null;
-    internal static async Task<OllamaTaskPlan> RequestPlanAsync(HttpClient client, string model, RecordedTaskLibrary library, string expression)
+    internal static Task<OllamaTaskPlan> RequestPlanAsync(HttpClient client, string model, RecordedTaskLibrary library, string expression) =>
+        RequestPlanAsync(client, new ModelConnection(new Uri("http://localhost:11434/api/chat"), null, model, "Ollama", true), library, expression);
+
+    internal static async Task<OllamaTaskPlan> RequestPlanAsync(HttpClient client, ModelConnection connection, RecordedTaskLibrary library, string expression)
     {
         string?[] prefixIds = [TryGetPreferredNodeName(library, "TogglePaneButton"), TryGetPreferredNodeName(library, "Scientific"), TryGetPreferredNodeName(library, "clearButton")];
         object[] prefix = prefixIds.Where(name => name is not null).Select(name => (object)new { uiTaskName = "LeftClick", nodeName = name! }).ToArray();
@@ -229,31 +239,58 @@ internal static class Program
                 Reminder: decimal numbers need an explicit decimal-point click; verify parenthesis counts are balanced before answering.
                 """ }
                 };
-        var request = new JsonObject
-        {
-            ["model"] = model, ["stream"] = false, ["messages"] = messages,
-            ["format"] = JsonNode.Parse("""{"type":"object","additionalProperties":false,"required":["tasks"],"properties":{"tokens":{"type":"array","items":{"type":"string"}},"tasks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["uiTaskName","nodeName"],"properties":{"uiTaskName":{"type":"string","const":"LeftClick"},"nodeName":{"type":"string"}}}}}}"""),
-            ["options"] = new JsonObject
+        JsonObject request = connection.IsOllama
+            ? new JsonObject
             {
-                ["temperature"] = 0,
-                ["repeat_penalty"] = 1.0,   // disable — this task requires legitimate token repetition
-                ["frequency_penalty"] = 0,
-                ["presence_penalty"] = 0,
-                ["top_k"] = 1,              // redundant with temp=0's greedy step, but removes any ambiguity
-                ["top_p"] = 1.0,
-                ["seed"] = 42               // no effect on pure greedy decoding, but documents intent and
-                                            // costs nothing; some Ollama/llama.cpp builds still read it
-                                            // before falling through to greedy
+                ["model"] = connection.Model, ["stream"] = false, ["messages"] = messages,
+                ["format"] = JsonNode.Parse("""{"type":"object","additionalProperties":false,"required":["tasks"],"properties":{"tokens":{"type":"array","items":{"type":"string"}},"tasks":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["uiTaskName","nodeName"],"properties":{"uiTaskName":{"type":"string","const":"LeftClick"},"nodeName":{"type":"string"}}}}}}"""),
+                ["options"] = new JsonObject
+                {
+                    ["temperature"] = 0,
+                    ["repeat_penalty"] = 1.0,
+                    ["frequency_penalty"] = 0,
+                    ["presence_penalty"] = 0,
+                    ["top_k"] = 1,
+                    ["top_p"] = 1.0,
+                    ["seed"] = 42
+                }
             }
+            : new JsonObject
+            {
+                ["model"] = connection.Model,
+                ["stream"] = false,
+                ["messages"] = messages,
+                ["response_format"] = new JsonObject { ["type"] = "json_object" }
+            };
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, connection.Endpoint)
+        {
+            Content = JsonContent.Create(request)
         };
-        using HttpResponseMessage response = await client.PostAsJsonAsync("api/chat", request);
+        if (connection.ApiKey is not null)
+            httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", connection.ApiKey);
+        using HttpResponseMessage response = await client.SendAsync(httpRequest);
         string body = await response.Content.ReadAsStringAsync();
-        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"Ollama returned {(int)response.StatusCode}: {body}");
-        string content = JsonNode.Parse(body)?["message"]?["content"]?.GetValue<string>() ?? throw new InvalidDataException("Ollama returned no task sequence.");
-        OllamaTaskPlan plan = JsonSerializer.Deserialize<OllamaTaskPlan>(content, JsonOptions) ?? throw new InvalidDataException("Ollama returned an empty task sequence.");
+        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"{connection.ProviderName} returned {(int)response.StatusCode}: {body}");
+        JsonNode responseJson = JsonNode.Parse(body) ?? throw new InvalidDataException($"{connection.ProviderName} returned an empty response.");
+        string? content = connection.IsOllama
+            ? responseJson["message"]?["content"]?.GetValue<string>()
+            : responseJson["choices"]?[0]?["message"]?["content"]?.GetValue<string>();
+        if (content is null) throw new InvalidDataException($"{connection.ProviderName} returned no task sequence.");
+        OllamaTaskPlan plan = JsonSerializer.Deserialize<OllamaTaskPlan>(content, JsonOptions) ?? throw new InvalidDataException($"{connection.ProviderName} returned an empty task sequence.");
         if (plan.Tasks is null || plan.Tasks.Count is < 1 or > 512 || plan.Tasks.Any(t => t is null))
             throw new InvalidDataException("Ollama must return between 1 and 512 non-null UI tasks.");
         return plan;
+    }
+    internal static ModelConnection ResolveModelConnection(string ollamaModel, bool local, string? apiKey, string? endpoint, string? model)
+    {
+        if (local)
+            return new(new Uri("http://localhost:11434/api/chat"), null, ollamaModel, "Ollama", true);
+        Console.Out.WriteLine($"Using configured model '{model ?? "<not set>"}' (WINUIAUTO_MODEL_ENDPOINT={endpoint ?? "<not set>"}, WINUIAUTO_MODEL_API_KEY={(apiKey is null ? "<not set>" : apiKey.Length > 8 ? apiKey.Substring(0, 4) + "..." + apiKey.Substring(apiKey.Length - 4) : apiKey)})");
+        if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(model))
+            throw new InvalidOperationException("WINUIAUTO_MODEL_API_KEY, WINUIAUTO_MODEL_ENDPOINT, and WINUIAUTO_MODEL_NAME must all be set to use a non-Ollama LLM.");
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? endpointUri) || endpointUri.Scheme is not ("http" or "https"))
+            throw new InvalidOperationException("WINUIAUTO_MODEL_ENDPOINT must be an absolute HTTP or HTTPS URL.");
+        return new(endpointUri, apiKey, model, "Configured LLM", false);
     }
     internal static string FormatButtonSequence(OllamaTaskPlan plan) => string.Join(" -> ", plan.Tasks.Select(task => task.NodeName ?? "<none>"));
     internal static AutomationSkill ComposeSkill(OllamaTaskPlan plan, string expression, RecordedTaskLibrary library)
@@ -392,16 +429,18 @@ internal static class Program
         public IReadOnlyList<RecordedButton> Buttons { get; init; } = Array.Empty<RecordedButton>();
     }
     internal sealed record RecordedButton(string Name, string? AutomationId);
+    internal sealed record ModelConnection(Uri Endpoint, string? ApiKey, string Model, string ProviderName, bool IsOllama);
     internal sealed record OllamaTaskPlan { public List<string>? Tokens { get; init; } public required List<OllamaUiTask> Tasks { get; init; } }
     internal sealed record OllamaUiTask { public required string UiTaskName { get; init; } public required string? NodeName { get; init; } }
 
-    private sealed record Options
+    internal sealed record Options
     {
         public string? RecordedTasksDirectory { get; init; }
         public string? Runner { get; init; } = FindRunner();
         public string Model { get; init; } = "mimo-v2.6:9b";
         public string? Expression { get; init; }
         public bool Help { get; init; }
+        public bool Local { get; init; }
         public int TimeoutSeconds { get; init; } = 300;
 
         public static Options Parse(string[] args)
@@ -410,6 +449,7 @@ internal static class Program
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--help") { options = options with { Help = true }; continue; }
+                if (args[i] == "--local") { options = options with { Local = true }; continue; }
                 if (++i == args.Length) throw new ArgumentException($"Missing value for {args[i - 1]}.");
                 string value = args[i];
                 options = args[i - 1] switch

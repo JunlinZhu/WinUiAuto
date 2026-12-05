@@ -101,11 +101,37 @@ This runner sends real mouse and keyboard input and requires an interactive, unl
 
 ## Calculator expression chat sample
 
-See [`Samples\Calculator`](Samples/Calculator/README.md) for a local Ollama console
-host, a registrable `Modelfile`, and an `evaluate-expression` agent skill. It composes
-expression-specific skill JSON from Ollama's action/name plan and recorded node paths,
+See [`Samples\Calculator`](Samples/Calculator/README.md) for a console host that uses a
+configured OpenAI-compatible endpoint by default or local Ollama with `--local`, a
+registrable `Modelfile`, and an `evaluate-expression` agent skill. It composes
+expression-specific skill JSON from the model's action/name plan and recorded node paths,
 then automatically runs Studio. Missing recorded controls are rejected;
 the supplied library currently supports digits 1 and 2, plus, and equals.
+
+### Why combine AI with recorded node paths?
+
+This scenario demonstrates a useful division of responsibility for Windows UI
+automation: AI interprets a user's intent and chooses an ordered sequence of semantic
+controls, while WinUiAuto supplies the trusted, machine-specific node paths and performs
+the interaction. The model does not need to know screen coordinates or invent selectors;
+it can only request controls that were previously recorded and approved.
+
+This is helpful when:
+
+- users express tasks naturally, without an engineer hand-authoring a separate
+  automation script for every expression or variation;
+- the same recorded UI targets can be reused across many AI-generated workflows;
+- model output can adapt the order and number of clicks while the host preserves the
+  recorded selectors, actions, timing, and startup steps;
+- generated skills remain inspectable JSON that can be validated, reviewed, logged, and
+  replayed through the existing Studio or runtime tooling; and
+- new workflows can be prototyped by recording the required controls once, then adding
+  prompt rules instead of implementing a new UI locator for each intent.
+
+The recorded library is the safety boundary: the model cannot create a reliable path to
+an unrecorded control, and invalid or ambiguous responses are rejected before playback.
+Recordings still need to be reviewed for the target Windows version and application,
+and AI output should not be treated as proof that the intended result was correct.
 
 ## Package
 

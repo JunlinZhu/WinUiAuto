@@ -3,13 +3,30 @@
 `Program.cs` loads unique leaf identifiers from every `*winui-skill.json` file
 under `RecordedUiTasks` (including subfolders), then asks for an expression.
 It sends the sorted recorded button names and automation IDs, expression, and required
-task prefix to local Ollama with temperature 0. Ollama's JSON Schema response format
-constrains the result to a task plan rather than explanatory prose.
-Ollama returns an ordered plan such as:
+task prefix to a configured OpenAI-compatible LLM API by default, or to local Ollama
+when `--local` is supplied. Ollama
+requests temperature 0; configured APIs use the provider's default temperature so
+models that reject overrides remain compatible. The response format constrains the
+result to a task plan rather than explanatory prose. The model returns an ordered plan such as:
 
 ```json
 {"tasks":[{"uiTaskName":"LeftClick","nodeName":"num7Button"}]}
 ```
+
+## Workflow
+
+1. The host takes a math expression from the user, either from the `Expression:`
+   console prompt or the `--expression` command-line option.
+2. It sends the expression, the detailed planning prompt, the recorded Calculator
+	  buttons, and the required startup prefix to the selected LLM session, requesting a
+   sequence of Calculator button clicks.
+3. It receives and validates the model's ordered button sequence. The returned node-name
+   sequence is printed before composition.
+4. It composes `winui-skill.json` from the returned clicks by resolving each button
+   against the previously recorded Windows Calculator node-path library under
+   `RecordedUiTasks`. The recorded startup tasks and selector paths are preserved.
+5. It starts `WinUiAutomation.Studio` as the runner with the composed
+   `winui-skill.json`, which executes the tasks as Windows UI automation.
 
 The host first copies the recording's first two tasks unchanged (Search click and
 Calculator launch), then appends Ollama's plan. When multiple recordings exist,
@@ -25,7 +42,9 @@ No confirmation prompt or MCP server is involved.
 
 - Windows with an interactive, unlocked desktop; .NET 8 SDK.
 - Built x64 Release Studio, including its native DLL and runtime dependencies.
-- Ollama installed/running on `http://localhost:11434` and a model supporting JSON output.
+- An OpenAI-compatible LLM API configured with `WINUIAUTO_MODEL_API_KEY`,
+  `WINUIAUTO_MODEL_ENDPOINT`, and `WINUIAUTO_MODEL_NAME`, or Ollama installed/running
+  on `http://localhost:11434` when using `--local`.
 - A reviewed Calculator recording. The included library is machine-specific and
   English-language; startup tasks use taskbar Search to launch Calculator and select
 	Scientific mode. Review the recordings before running this host: it sends real
@@ -38,12 +57,31 @@ From the repository root:
 ```powershell
 ollama pull qwen3-coder:30b
 ollama create calculator-agent -f .\Samples\Calculator\Modelfile
-dotnet run --project .\Samples\Calculator\Calculator.csproj
+dotnet run --project .\Samples\Calculator\Calculator.csproj -- --local --model calculator-agent
 ```
 
 If Ollama is not already serving, run `ollama serve` in another terminal. Model
 registration and download consume local resources; these commands are not performed
 by the host. `ollama run calculator-agent` alone cannot execute desktop tools.
+
+### Use another LLM API
+
+Set all three environment variables to use the default non-Ollama OpenAI-compatible Chat
+Completions endpoint. `WINUIAUTO_MODEL_ENDPOINT` must be the complete HTTP or HTTPS
+endpoint, such as `https://api.example.com/v1/chat/completions`:
+
+```powershell
+$env:WINUIAUTO_MODEL_API_KEY = "your-api-key"
+$env:WINUIAUTO_MODEL_ENDPOINT = "https://api.example.com/v1/chat/completions"
+$env:WINUIAUTO_MODEL_NAME = "your-model-name"
+dotnet run --project .\Samples\Calculator\Calculator.csproj -- --expression "1+2"
+```
+
+Without `--local`, all three variables are required. The host sends the key as a bearer token, sends the expression and the same Calculator
+planning prompt as the Ollama path, and reads the plan from the standard
+`choices[0].message.content` response. If any of the three variables is set, all three
+must be non-empty; otherwise the host reports a configuration error. `--local` always
+selects Ollama at `http://localhost:11434/api/chat`, even when remote variables are set.
 
 Example run:
 
@@ -60,8 +98,9 @@ To provide the expression without a console prompt:
 dotnet run --project .\Samples\Calculator\Calculator.csproj -- --expression "1+2" --runner .\x64\Release\WinUiAutomation.Studio.exe
 ```
 
-Options: `--expression`, `--recorded-tasks <folder>`, `--runner <exe>`,
-`--model <registered-model>` (default `calculator-agent`),
+Options: `--local` (use Ollama; otherwise use the configured endpoint), `--expression`,
+`--recorded-tasks <folder>`, `--runner <exe>`,
+`--model <registered-model>` (Ollama model; default `mimo-v2.6:9b`),
 `--timeout-seconds <1..3600>` (default 300), and `--help`.
 The host searches the working directory, application output, and Calculator sample
 for `RecordedUiTasks`, preferring the working directory. Studio defaults to
@@ -95,7 +134,7 @@ label only when that punctuation-insensitive match is unique, then uses its reco
 automation ID. Ambiguous labels remain errors rather than being guessed.
 
 To add controls, export versioned skills from Studio into `RecordedUiTasks`, or use
-`--recorded-tasks` to select another folder. Ollama must omit the two launch tasks
+`--recorded-tasks` to select another folder. The model must omit the two launch tasks
 already copied by C#, but include required mode selection, clear, and equals actions.
 The prompt specifies opening navigation before Scientific selection, explicit decimal
 buttons, pi, balanced grouping, and unary-function ordering. A button-name mapping connects
@@ -108,7 +147,7 @@ plan prefix, rather than left to the model's assumptions about the initial UI st
 For example, enter
 `56.7` before pressing Natural log; evaluate a complete compound radicand before
 pressing Square root. It includes button-order examples and a final completeness
-check. If required controls are missing, Ollama is instructed to return an empty
+check. If required controls are missing, the model is instructed to return an empty
 plan, which the host rejects before playback. Re-register `calculator-agent` after
 changing the Modelfile; the detailed host prompt is sent on every request.
 Missing decimal separators are repaired only when the digit sequence matches exactly.

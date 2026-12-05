@@ -11,6 +11,46 @@ namespace WinUiAutomation.Runtime.Tests;
 public sealed class CalculatorPlanTests
 {
     [TestMethod]
+    public void LocalOptionSelectsOllamaEvenWhenRemoteSettingsAreProvided()
+    {
+        Program.ModelConnection connection = Program.ResolveModelConnection(
+            "local-model", true, "remote-key", "https://llm.example/v1/chat/completions", "remote-model");
+
+        Assert.IsTrue(connection.IsOllama);
+        Assert.AreEqual("http://localhost:11434/api/chat", connection.Endpoint.AbsoluteUri);
+        Assert.AreEqual("local-model", connection.Model);
+        Assert.IsNull(connection.ApiKey);
+    }
+
+    [TestMethod]
+    public void DefaultConnectionRequiresAndUsesRemoteSettings()
+    {
+        Program.ModelConnection connection = Program.ResolveModelConnection(
+            "unused-local-model", false, "remote-key", "https://llm.example/v1/chat/completions", "remote-model");
+
+        Assert.IsFalse(connection.IsOllama);
+        Assert.AreEqual("https://llm.example/v1/chat/completions", connection.Endpoint.AbsoluteUri);
+        Assert.AreEqual("remote-model", connection.Model);
+        Assert.AreEqual("remote-key", connection.ApiKey);
+    }
+
+    [TestMethod]
+    public void MissingRemoteSettingsAreRejectedUnlessLocalIsSelected()
+    {
+        Assert.ThrowsException<InvalidOperationException>(() =>
+            Program.ResolveModelConnection("local-model", false, null, null, null));
+    }
+
+    [TestMethod]
+    public void LocalOptionDoesNotConsumeAValue()
+    {
+        Program.Options options = Program.Options.Parse(["--local", "--expression", "1+2"]);
+
+        Assert.IsTrue(options.Local);
+        Assert.AreEqual("1+2", options.Expression);
+    }
+
+    [TestMethod]
     public async Task OllamaReceivesButtonPairsAndExpressionAndReturnsOrderedPlan()
     {
         using var handler = new OllamaHandler("{\"tasks\":[{\"uiTaskName\":\"LeftClick\",\"nodeName\":\"num7Button\"}]}");
@@ -40,6 +80,26 @@ public sealed class CalculatorPlanTests
         Assert.AreEqual(0, request.RootElement.GetProperty("options").GetProperty("temperature").GetInt32());
         Assert.AreEqual(1, plan.Tasks.Count);
         Assert.AreEqual("LeftClick", plan.Tasks[0].UiTaskName);
+        Assert.AreEqual("num7Button", plan.Tasks[0].NodeName);
+    }
+
+    [TestMethod]
+    public async Task ConfiguredLlmUsesOpenAiCompatibleChatCompletions()
+    {
+        using var handler = new OllamaHandler("{\"tasks\":[{\"uiTaskName\":\"LeftClick\",\"nodeName\":\"num7Button\"}]}", openAiResponse: true);
+        using var client = new HttpClient(handler);
+        var connection = new Program.ModelConnection(
+            new Uri("https://llm.example/v1/chat/completions"), "test-api-key", "remote-model", "Configured LLM", false);
+
+        Program.OllamaTaskPlan plan = await Program.RequestPlanAsync(client, connection, Library(Button("num7Button")), "7");
+
+        using JsonDocument request = JsonDocument.Parse(handler.RequestBody!);
+        Assert.AreEqual("https://llm.example/v1/chat/completions", handler.RequestUri!.AbsoluteUri);
+        StringAssert.StartsWith(handler.Authorization!, "Bearer ");
+        Assert.AreEqual("remote-model", request.RootElement.GetProperty("model").GetString());
+        Assert.IsFalse(request.RootElement.TryGetProperty("temperature", out _));
+        Assert.AreEqual("json_object", request.RootElement.GetProperty("response_format").GetProperty("type").GetString());
+        StringAssert.Contains(request.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!, "Expression: 7");
         Assert.AreEqual("num7Button", plan.Tasks[0].NodeName);
     }
 
@@ -443,12 +503,13 @@ public sealed class CalculatorPlanTests
         DelayBeforeMilliseconds = 250
     };
 
-    private sealed class OllamaHandler(string content, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
+    private sealed class OllamaHandler(string content, HttpStatusCode status = HttpStatusCode.OK, bool openAiResponse = false) : HttpMessageHandler
     {
         public string? RequestBody { get; private set; }
         public List<string> RequestBodies { get; } = new();
         public Uri? RequestUri { get; private set; }
         public HttpMethod? Method { get; private set; }
+        public string? Authorization { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -456,9 +517,12 @@ public sealed class CalculatorPlanTests
             RequestBodies.Add(RequestBody);
             RequestUri = request.RequestUri;
             Method = request.Method;
+            Authorization = request.Headers.Authorization?.ToString();
             return new HttpResponseMessage(status)
             {
-                Content = new StringContent(JsonSerializer.Serialize(new { message = new { role = "assistant", content } }))
+                Content = new StringContent(openAiResponse
+                    ? JsonSerializer.Serialize(new { choices = new[] { new { message = new { role = "assistant", content } } } })
+                    : JsonSerializer.Serialize(new { message = new { role = "assistant", content } }))
             };
         }
     }
