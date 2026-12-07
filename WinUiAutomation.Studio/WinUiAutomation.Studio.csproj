@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
     <RootNamespace>WinUiAutomation.Studio</RootNamespace>
     <AssemblyName>WinUiAutomation.Studio</AssemblyName>
@@ -73,6 +73,22 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x86'">
     <OutputPath>..\Release\</OutputPath>
   </PropertyGroup>
+
+  <Target Name="IncludeNativeRedistributablesInPublish"
+          AfterTargets="ComputeFilesToPublish"
+          Condition="'$(RuntimeIdentifier)' == 'win-x64' And '$(SelfContained)' == 'true'">
+    <MSBuild Projects="..\UiAutoLib\UiAutoLib.vcxproj"
+             Targets="GetX64RedistributableFiles"
+             Properties="Configuration=$(Configuration);Platform=x64;ForceImportAfterCppTargets=$(MSBuildThisFileDirectory)StudioNativeRuntime.targets">
+      <Output TaskParameter="TargetOutputs" ItemName="_StudioNativeRedistributable" />
+    </MSBuild>
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(_StudioNativeRedistributable)">
+        <RelativePath>%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 
   <!-- The native project owns UiAutoLib.dll when Studio shares its output directory. -->
   <Target Name="ExcludeSharedNativeDllFromStudioClean"

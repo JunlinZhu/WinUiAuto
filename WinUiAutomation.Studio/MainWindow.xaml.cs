@@ -230,37 +230,6 @@ namespace WinUiAutomation.Studio
             textBoxCode.Text = "";
         }
 
-        private void GenerateSkillJson(object sender, RoutedEventArgs e)
-        {
-            lock (RecordedUiTask.s_lockRecordedUi)
-            {
-                if (RecordedUiTask.s_listRecordedUi.Count == 0)
-                {
-                    return;
-                }
-
-                if (btnRecord.IsChecked == true)
-                {
-                    btnRecord_Click(null, null);
-                }
-
-            }
-
-            string skillJson = RecordedUiTask.GetSkillJson(removeName: s_removeName, removeClassName: s_removeClassName, removeAutoId: s_removeAutoId);
-            Clipboard.SetText(skillJson);
-            textBoxCode.Text = skillJson;
-
-            this.Dispatcher.Invoke(new Action(() =>
-            {
-                SetButtonToolTipText(btnSkillJson, "Versioned skill JSON copied to clipboard");
-                ((ToolTip)btnSkillJson.ToolTip).IsOpen = true;
-
-                timer = new System.Timers.Timer(2000) { Enabled = true, AutoReset = false };
-                timer.Elapsed += ResetToolTip;
-                timer.Start();
-            }), System.Windows.Threading.DispatcherPriority.ContextIdle);
-        }
-
         private void ResetToolTip(Object source, System.Timers.ElapsedEventArgs e)
         {
             if (timer != null)
@@ -272,8 +241,8 @@ namespace WinUiAutomation.Studio
 
             this.Dispatcher.Invoke(new Action(() =>
             {
-                ((ToolTip)btnSkillJson.ToolTip).IsOpen = false;
-                SetButtonToolTipText(btnSkillJson, "Copy versioned skill JSON to Clipboard");
+                ((ToolTip)btnGenerateCode.ToolTip).IsOpen = false;
+                SetButtonToolTipText(btnGenerateCode, "Generate a C# method for recorded UI tasks. Paste into WinUiAutomation.GeneratedApp to run as-is or add custom logic.");
             }), System.Windows.Threading.DispatcherPriority.ContextIdle);
         }
 
@@ -777,7 +746,7 @@ namespace WinUiAutomation.Studio
 
         private void btnSkillJson_Click(object sender, RoutedEventArgs e)
         {
-            GenerateSkillJson(sender, e);
+            rtbNodePath_MouseDoubleClick(sender, null);
         }
 
         private void btnGenerateCsCode_Click(object sender, RoutedEventArgs e)

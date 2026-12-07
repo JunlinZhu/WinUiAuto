@@ -51,7 +51,7 @@ No confirmation prompt or MCP server is involved.
 
 ## Requirements
 
-- Windows with an interactive, unlocked desktop; .NET 8 SDK.
+- Windows with an interactive, unlocked desktop; .NET 10 SDK.
 - Built x64 Release Studio, including its native DLL and runtime dependencies;
   follow the repository root's [build instructions](../../README.md#build).
 - An OpenAI-compatible LLM API configured with `WINUIAUTO_MODEL_API_KEY`,

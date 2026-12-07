@@ -8,7 +8,7 @@ contains its `PlaybackResult` and completion assertion results.
 
 ## Build and run
 
-Requires Windows, .NET 8, the native DLL matching the host architecture, and an
+Requires Windows, .NET 10, the native DLL matching the host architecture, and an
 interactive, unlocked desktop. Build the native x64 library with the root
 [build instructions](../README.md#build), then run from the repository root:
 

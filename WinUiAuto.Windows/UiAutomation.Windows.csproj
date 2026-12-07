@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
@@ -10,7 +10,7 @@
     <PackageId>UiAutomation.Windows</PackageId>
     <Version>0.1.0</Version>
     <Authors>UiAutomation contributors</Authors>
-    <Description>Record, locate, inspect, and automate Windows UI elements using reusable UI node paths.</Description>
+    <Description>Record, locate, inspect, and automate Windows UI elements using reusable UI node paths. Includes the self-contained x64 Studio recorder and skill runner and a dotnet new app template.</Description>
     <PackageTags>windows;ui-automation;uiautomation;testing;powershell</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
@@ -22,29 +22,79 @@
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <IsPackable>true</IsPackable>
+    <PackageType>Dependency;Template</PackageType>
     <Platforms>AnyCPU;x64;x86</Platforms>
+    <StudioPackageDirectory>$(MSBuildThisFileDirectory)..\artifacts\studio\win-x64\</StudioPackageDirectory>
+    <NativeX64PackagePath Condition="'$(NativeX64PackagePath)' == '' And Exists('$(MSBuildThisFileDirectory)..\x64\Release\UiAutoLib.dll')">$(MSBuildThisFileDirectory)..\x64\Release\UiAutoLib.dll</NativeX64PackagePath>
+    <NativeX64PackagePath Condition="'$(NativeX64PackagePath)' == ''">$(MSBuildThisFileDirectory)..\UiAutoLib\x64\Release\UiAutoLib.dll</NativeX64PackagePath>
+    <NativeX86PackagePath Condition="'$(NativeX86PackagePath)' == '' And Exists('$(MSBuildThisFileDirectory)..\Release\UiAutoLib.dll')">$(MSBuildThisFileDirectory)..\Release\UiAutoLib.dll</NativeX86PackagePath>
+    <NativeX86PackagePath Condition="'$(NativeX86PackagePath)' == ''">$(MSBuildThisFileDirectory)..\UiAutoLib\Release\UiAutoLib.dll</NativeX86PackagePath>
   </PropertyGroup>
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
     <None Include="..\LICENSE" Pack="true" PackagePath="LICENSE" />
-    <None Include="..\UiAutoLib\x64\Release\UiAutoLib.dll"
+    <None Include="$(NativeX64PackagePath)"
           Pack="true"
           PackagePath="runtimes\win-x64\native\UiAutoLib.dll"
           Visible="false"
-          Condition="Exists('..\UiAutoLib\x64\Release\UiAutoLib.dll')" />
-    <None Include="..\UiAutoLib\Release\UiAutoLib.dll"
+          Condition="Exists('$(NativeX64PackagePath)')" />
+    <None Include="$(NativeX86PackagePath)"
           Pack="true"
           PackagePath="runtimes\win-x86\native\UiAutoLib.dll"
           Visible="false"
-          Condition="Exists('..\UiAutoLib\Release\UiAutoLib.dll')" />
+          Condition="Exists('$(NativeX86PackagePath)')" />
+    <None Include="$(StudioPackageDirectory)**\*"
+          Exclude="$(StudioPackageDirectory)**\*.pdb"
+          Pack="true"
+          PackagePath="tools\win-x64\"
+          Visible="false" />
+    <None Include="$(StudioPackageDirectory)msvcp140.dll;$(StudioPackageDirectory)vcruntime140.dll;$(StudioPackageDirectory)vcruntime140_1.dll"
+          Pack="true"
+          PackagePath="runtimes\win-x64\native\"
+          Visible="false" />
+    <None Update="buildTransitive\UiAutomation.Windows.targets"
+          Pack="true"
+          PackagePath="buildTransitive\UiAutomation.Windows.targets" />
   </ItemGroup>
 
-  <Target Name="ValidateNativePackageAssets" BeforeTargets="Pack">
-    <Error Condition="!Exists('..\UiAutoLib\x64\Release\UiAutoLib.dll')"
-           Text="Build UiAutoLib Release|x64 before packing UiAutomation.Windows." />
-    <Error Condition="!Exists('..\UiAutoLib\Release\UiAutoLib.dll')"
-           Text="Build UiAutoLib Release|Win32 before packing UiAutomation.Windows." />
+  <Target Name="PrepareGeneratedAppPackageTemplate" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <_GeneratedAppTemplateDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'GeneratedAppTemplate'))\</_GeneratedAppTemplateDirectory>
+    </PropertyGroup>
+    <ItemGroup>
+      <_GeneratedAppTemplateFile Include="$(MSBuildThisFileDirectory)..\templates\WinUiAutomation.GeneratedApp.NuGet\**\*"
+                                 Exclude="$(MSBuildThisFileDirectory)..\templates\WinUiAutomation.GeneratedApp.NuGet\bin\**;$(MSBuildThisFileDirectory)..\templates\WinUiAutomation.GeneratedApp.NuGet\obj\**" />
+    </ItemGroup>
+    <RemoveDir Directories="$(_GeneratedAppTemplateDirectory)" />
+    <Copy SourceFiles="@(_GeneratedAppTemplateFile)"
+          DestinationFiles="@(_GeneratedAppTemplateFile->'$(_GeneratedAppTemplateDirectory)%(RecursiveDir)%(Filename)%(Extension)')" />
+    <PropertyGroup>
+      <_GeneratedAppTemplateProject>$(_GeneratedAppTemplateDirectory)WinUiAutomation.GeneratedApp.csproj</_GeneratedAppTemplateProject>
+      <_GeneratedAppTemplateProjectContent>$([System.IO.File]::ReadAllText('$(_GeneratedAppTemplateProject)').Replace('__UIAUTOMATION_PACKAGE_VERSION__', '$(PackageVersion)'))</_GeneratedAppTemplateProjectContent>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_GeneratedAppTemplateProject)" Lines="$(_GeneratedAppTemplateProjectContent)" Overwrite="true" />
+    <ItemGroup>
+      <None Include="$(_GeneratedAppTemplateDirectory)**\*"
+            Pack="true"
+            PackagePath="templates\WinUiAutomation.GeneratedApp\"
+            Visible="false" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ValidateNativePackageAssets" BeforeTargets="_GetPackageFiles;Pack">
+    <Error Condition="!Exists('$(NativeX64PackagePath)')"
+           Text="Missing native package asset $(NativeX64PackagePath). Build UiAutoLib Release|x64 before packing UiAutomation.Windows. See docs\PUBLISHING.md." />
+    <Error Condition="!Exists('$(NativeX86PackagePath)')"
+           Text="Missing native package asset $(NativeX86PackagePath). Build UiAutoLib Release|Win32 before packing UiAutomation.Windows. See docs\PUBLISHING.md." />
+  </Target>
+
+  <Target Name="ValidateStudioPackageAssets" BeforeTargets="_GetPackageFiles;Pack">
+    <ItemGroup>
+      <_RequiredStudioPackageAsset Include="WinUiAutomation.Studio.exe;WinUiAutomation.Studio.dll;WinUiAutomation.Studio.deps.json;WinUiAutomation.Studio.runtimeconfig.json;WinUiAutomation.Runtime.dll;UiAutomation.Windows.dll;UiAutoLib.dll;coreclr.dll;hostfxr.dll;hostpolicy.dll;PresentationFramework.dll;msvcp140.dll;vcruntime140.dll;vcruntime140_1.dll" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(StudioPackageDirectory)%(_RequiredStudioPackageAsset.Identity)')"
+           Text="Missing Studio package asset %(_RequiredStudioPackageAsset.Identity). Publish self-contained Release|x64 Studio to artifacts\studio\win-x64 before packing UiAutomation.Windows. See docs\PUBLISHING.md." />
   </Target>
 
 </Project>

@@ -6,13 +6,13 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2025-vs2026
     steps:
       - uses: actions/checkout@v7
       - uses: microsoft/setup-msbuild@v3
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - name: Restore managed solution
         run: msbuild WinUiAuto.sln /t:Restore /p:Configuration=Release /p:Platform=x64 /m
       - name: Build native x86
@@ -21,6 +21,8 @@ jobs:
         run: msbuild UiAutoLib\UiAutoLib.vcxproj /t:Build /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
       - name: Build managed projects
         run: msbuild WinUiAuto.sln /t:Build /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
+      - name: Build MCP server
+        run: dotnet build WinUiAutomation.McpServer\WinUiAutomation.McpServer.csproj -c Release -p:Platform=x64
       - name: Run native tests (UiAutoLib.Tests)
         shell: pwsh
         run: |
@@ -35,13 +37,56 @@ jobs:
             throw "Native tests failed with exit code $LASTEXITCODE."
           }
       - name: Run runtime tests
-        run: dotnet vstest WinUiAutomation.Runtime.Tests\bin\x64\Release\net8.0-windows\WinUiAutomation.Runtime.Tests.dll --logger:"console;verbosity=normal"
+        run: dotnet vstest WinUiAutomation.Runtime.Tests\bin\x64\Release\net10.0-windows\WinUiAutomation.Runtime.Tests.dll --logger:"console;verbosity=normal"
       - name: Run Studio tests
-        run: dotnet vstest WinUiAutomation.Studio.Tests\bin\x64\Release\net8.0-windows\WinUiAutomation.Studio.Tests.dll --logger:"console;verbosity=normal"
+        run: dotnet vstest WinUiAutomation.Studio.Tests\bin\x64\Release\net10.0-windows\WinUiAutomation.Studio.Tests.dll --logger:"console;verbosity=normal"
       - name: Run GeneratedApp tests
-        run: dotnet vstest WinUiAutomation.GeneratedApp.Tests\bin\x64\Release\net8.0-windows\WinUiAutomation.GeneratedApp.Tests.dll --logger:"console;verbosity=normal"
+        run: dotnet vstest WinUiAutomation.GeneratedApp.Tests\bin\x64\Release\net10.0-windows\WinUiAutomation.GeneratedApp.Tests.dll --logger:"console;verbosity=normal"
+      - name: Publish bundled Studio
+        run: msbuild WinUiAutomation.Studio\WinUiAutomation.Studio.csproj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:PublishDir=..\artifacts\studio\win-x64\ /p:PlatformToolset=v143 /m
       - name: Pack
         run: dotnet pack WinUiAuto.Windows\UiAutomation.Windows.csproj -c Release -o artifacts\packages
+      - name: Verify bundled Studio package assets
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $package = Get-ChildItem .\artifacts\packages\UiAutomation.Windows.*.nupkg | Select-Object -First 1
+          if (-not $package) { throw "NuGet package not found." }
+          $archive = [IO.Compression.ZipFile]::OpenRead($package.FullName)
+          try {
+            if ($null -eq $archive.GetEntry('lib/net10.0-windows7.0/UiAutomation.Windows.dll')) {
+              throw "The NuGet library must target .NET 10."
+            }
+            $reader = [IO.StreamReader]::new($archive.GetEntry('tools/win-x64/WinUiAutomation.Studio.runtimeconfig.json').Open())
+            try {
+              $config = $reader.ReadToEnd() | ConvertFrom-Json
+            } finally {
+              $reader.Dispose()
+            }
+            if ($config.runtimeOptions.tfm -ne 'net10.0' -or
+                @($config.runtimeOptions.includedFrameworks).Count -lt 2 -or
+                ($config.runtimeOptions.includedFrameworks | Where-Object { $_.version -notlike '10.*' })) {
+              throw "Bundled Studio must include the self-contained .NET 10 desktop runtime."
+            }
+            $root = (Resolve-Path .\artifacts\studio\win-x64).Path
+            $files = Get-ChildItem $root -Recurse -File | Where-Object { $_.Extension -ne '.pdb' }
+            foreach ($file in $files) {
+              $relative = [IO.Path]::GetRelativePath($root, $file.FullName).Replace('\', '/')
+              $entry = $archive.GetEntry("tools/win-x64/$relative")
+              if ($null -eq $entry -or $entry.Length -ne $file.Length) {
+                throw "Missing or incorrect Studio package asset: $relative"
+              }
+            }
+            Write-Host "Verified $($files.Count) bundled Studio files, including runtime dependencies and language directories."
+          } finally {
+            $archive.Dispose()
+          }
+      - name: Verify installed package developer workflow
+        shell: pwsh
+        run: |
+          $package = Get-ChildItem .\artifacts\packages\UiAutomation.Windows.*.nupkg
+          if (@($package).Count -ne 1) { throw "Expected one NuGet package." }
+          .\scripts\Test-NuGetPackage.ps1 -PackagePath $package.FullName
       - uses: actions/upload-artifact@v7
         with:
           name: NuGet-packages
