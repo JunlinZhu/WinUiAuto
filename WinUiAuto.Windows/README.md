@@ -2,6 +2,21 @@
 
 `UiAutomation.Windows` provides a managed API for recording a reusable node path to a Windows UI element, locating the element later, inspecting its state, and replaying mouse or keyboard input.
 
+## Requirements and hosting
+
+Targets .NET 8 on Windows and supports x86 and x64 processes. Create and dispose one
+`WinUiAutomation` instance per process/session, keep native calls on an STA thread,
+and use an interactive, unlocked desktop. The snippets below belong inside an
+STA entry point or worker. Build the consuming process for x86 or x64; `AnyCPU`
+with `Prefer32Bit` can make native DLL selection ambiguous.
+
+The NuGet package includes native assets under `runtimes\win-x86\native` and
+`runtimes\win-x64\native`. Repository project-reference consumers must also make
+the matching `UiAutoLib.dll` available at runtime. See the root [build and package
+instructions](../README.md#package) and [getting started](../docs/GETTING-STARTED.md).
+
+## Capture, locate, and act
+
 ```csharp
 using UiAutomation.Windows;
 
@@ -39,4 +54,16 @@ UiSnapshot buttons = automation.QuerySnapshot(new UiSnapshotQuery
 
 Pass a window handle as `rootWindow` to limit traversal to that window. Snapshot element values are omitted unless `IncludeValues` is set, and password values are always redacted.
 
-The package supports Windows x86 and x64 processes. Build the consuming process for one of those architectures; `AnyCPU` with `Prefer32Bit` can make native DLL selection ambiguous.
+`MaxVisitedElements` also bounds traversal work; inspect `UiSnapshot.Truncated`
+before treating a snapshot as complete. `GetScreenshot(rootWindow)` returns PNG bytes.
+`AutomationScope`, supplied to the `WinUiAutomation` constructor, can restrict
+explicit nonzero snapshot and screenshot roots to allowed process IDs or window
+handles. A zero `rootWindow` selects the desktop and bypasses that root allow-list
+check; scope is not a general sandbox for mouse or keyboard input.
+
+For bounded playback, dry-run options, and completion assertions, use
+[WinUiAutomation.Runtime](../WinUiAutomation.Runtime/README.md). The
+[Calculator sample](../Samples/Calculator/README.md) uses AI to plan arbitrary math
+expressions with supported recorded controls, while this library supplies the
+machine-specific selectors and real desktop interaction. Review automation before
+execution and check locate results and exceptions rather than assuming input succeeded.

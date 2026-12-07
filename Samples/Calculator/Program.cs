@@ -291,7 +291,6 @@ internal static class Program
     {
         if (local)
             return new(new Uri("http://localhost:11434/api/chat"), null, ollamaModel, "Ollama", true);
-        Console.Out.WriteLine($"Using configured model '{model ?? "<not set>"}' (WINUIAUTO_MODEL_ENDPOINT={endpoint ?? "<not set>"}, WINUIAUTO_MODEL_API_KEY={(apiKey is null ? "<not set>" : apiKey.Length > 8 ? apiKey.Substring(0, 4) + "..." + apiKey.Substring(apiKey.Length - 4) : apiKey)})");
         if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(model))
             throw new InvalidOperationException("WINUIAUTO_MODEL_API_KEY, WINUIAUTO_MODEL_ENDPOINT, and WINUIAUTO_MODEL_NAME must all be set to use a non-Ollama LLM.");
         if (!Uri.TryCreate(endpoint, UriKind.Absolute, out Uri? endpointUri) || endpointUri.Scheme is not ("http" or "https"))
@@ -305,7 +304,6 @@ internal static class Program
         JsonElement resultTarget = library.CalculatorResultTarget
             ?? throw new InvalidDataException("The recorded tasks must include a CalculatorResults target to query the final result.");
         var result = new List<AutomationSkillTask>(library.StartupTasks);
-        bool trigAdded = false;
         foreach (OllamaUiTask item in plan.Tasks)
         {
             if (item is null || !Enum.TryParse(item.UiTaskName, false, out EnumUiTaskName kind) || !Enum.IsDefined(kind) ||
@@ -314,11 +312,10 @@ internal static class Program
             string? nodeName = item.NodeName?.Trim();
             if (nodeName is not null) nodeName = ResolveRecordedButtonName(nodeName, library);
             AutomationTaskAction action = ToAction(kind);
-            if (IsTrig(nodeName, library) && !trigAdded)
+            if (IsTrig(nodeName, library))
             {
                 List<AutomationSkillTask> trig = GetTasks(library, "trigButton");
                 result.Add(trig[0] with { Action = AutomationTaskAction.LeftClick });
-                trigAdded = true;
             }
 
             AutomationSkillTask source;
@@ -341,7 +338,6 @@ internal static class Program
             if ((kind is EnumUiTaskName.Drag or EnumUiTaskName.MouseWheel) && source.DeltaX == 0 && source.DeltaY == 0)
                 throw new InvalidDataException($"The recorded {kind} task for '{nodeName}' has no movement or wheel delta.");
             result.Add(source with { Action = action });
-            if (nodeName == "trigButton") trigAdded = true;
         }
         return new AutomationSkill
         {
