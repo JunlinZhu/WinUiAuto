@@ -2,6 +2,13 @@
 
 `WinUiAutomation.Runtime` executes recorded or agent-generated Windows UI task sequences without depending on WPF or Studio.
 
+Targets .NET 8 on Windows. Native execution requires an x86 or x64 process,
+the matching `UiAutoLib.dll`, and an interactive, unlocked desktop. See the root
+[build instructions](../README.md#build). The snippets assume an STA host and
+an existing recorded `nodePath` and `cancellationToken`.
+
+## Task playback
+
 ```csharp
 using UiAutomation.Windows;
 using WinUiAutomation.Runtime;
@@ -41,7 +48,16 @@ AutomationSequence loaded = AutomationSkillJson.Deserialize(json).ToSequence();
 
 var runner = new AutomationSkillRunner(automation);
 SkillRunResult run = runner.RunJson(json, cancellationToken: cancellationToken);
+if (!run.Succeeded)
+{
+	Console.Error.WriteLine(run.Error?.Message ?? "Playback or completion assertions failed.");
+}
 ```
+
+`RunFile(filePath)` reads skill JSON from disk. `Run(skill, taskCompleted: ...)`
+also exposes the per-task callback; file I/O and callback exceptions can propagate
+to the host. `SkillRunResult` separates `PlaybackSucceeded`, `AssertionsSucceeded`,
+`WasCanceled`, and `Error`; use `Succeeded` to check the complete outcome.
 
 Readers reject unknown formats, versions, and properties rather than silently changing workflow behavior.
 
@@ -81,8 +97,26 @@ Assertions run after playback and are combined with AND semantics. `elementExist
 
 `valueEquals` and `textEquals` compare `expectedValue` with the located target's value or name/value. `screenshotChanged` compares a captured PNG with `expectedScreenshotBase64` and is intended for custom-rendered surfaces.
 
+`textEquals` uses the element's name, falling back to its value when the name is
+null; comparisons are ordinal and case-sensitive. `screenshotChanged` checks for
+any difference in PNG bytes, not a visual similarity threshold.
+
+The [Calculator sample](../Samples/Calculator/README.md) uses AI to create UI
+automation for arbitrary math expressions using supported recorded controls. It
+composes a version-2 skill and adds an `elementExists` assertion for the recorded
+`CalculatorResults` automation ID. Studio's command-line runner executes the skill
+and prints the located result text. Existence alone does not verify arithmetic;
+use an appropriate text/value assertion when an expected result is known.
+
 ## Hosting constraints and safety
 
 Create one `WinUiAutomation` instance per process/session and dispose it when the host exits. Native operations are serialized and should be called from an STA thread (a dedicated STA worker is recommended for a long-lived MCP host). The desktop must remain interactive and unlocked.
 
 `PlaybackOptions.DryRun` resolves and records targets without sending mouse or keyboard input. Configure `AutomationScope` with allowed process IDs or window handles when using snapshots or screenshots, and provide an `IAutomationAuditSink` to `AutomationSkillRunner` to record every executed task. Skill parsing and native UI failures returned through `RunJson`/`Run` are represented by `SkillRunResult.Error` so a host can serialize a clean response.
+
+Pass the audit sink and screenshot root through `AutomationSkillRunnerOptions`.
+Dry-run playback still evaluates completion assertions against the current desktop;
+it does not simulate the UI state that real input would produce. The
+[JSON-RPC host](../WinUiAutomation.McpServer/README.md) accepts playback options,
+while Studio's command-line runner uses the defaults and its GUI **Play** runs
+tasks without completion assertions.

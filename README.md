@@ -5,33 +5,41 @@ Windows UI Automation libraries and tools for capturing, locating, inspecting, a
 ## Projects
 
 - `UiAutoLib` - native Windows UI Automation and input library for x86 and x64.
-- `WinUiAuto.Windows` - packable .NET 8 Windows API with native runtime assets.
+- `WinUiAuto.Windows` - packable .NET 8 Windows API (`UiAutomation.Windows`) with native runtime assets.
 - `WinUiAutomation.Runtime` - bounded playback and versioned automation skills.
-- `WinUiAutomation.McpServer` - JSON-RPC/stdio tools for snapshots, locating, actions, screenshots, and skill execution.
-- `WinUiAutomation.Runtime.Tests` - deterministic runtime tests using `IAutomationDriver` fakes.
-- `WinUiAutomation.Studio` - WPF recorder and editor.
+- `WinUiAutomation.McpServer` - standalone JSON-RPC/stdio host for snapshots, locating, actions, screenshots, and skill execution; built separately from the solution.
+- `WinUiAutomation.Studio` - WPF recorder, editor, and command-line skill runner.
 - `templates\WinUiAutomation.GeneratedApp` - console template for running C# copied from Studio's Generate Code command.
+- `Samples\Calculator` - uses AI to create Calculator UI automation for arbitrary math expressions using supported recorded controls, composing them into skills and running them through Studio.
+- `UiAutoLib.Tests`, `WinUiAutomation.Runtime.Tests`, `WinUiAutomation.Studio.Tests`, and `WinUiAutomation.GeneratedApp.Tests` - native and managed regression tests, including deterministic runtime and Calculator tests using recorded data and fakes.
 
 ## Requirements
 
 - Windows 10 or later
-- Visual Studio 2022 or later with Desktop C++, .NET desktop, and WPF workloads
+- Visual Studio 2022 or later with **Desktop development with C++**, **.NET desktop development** (including WPF), a Windows SDK, and the MSVC v143 build tools for the commands below
 - .NET 8 SDK
 - An interactive, unlocked Windows desktop session for UI Automation and MCP use
 
 ## Build
 
-Build the native library for both architectures, then build the managed solution:
+From a Visual Studio Developer PowerShell at the repository root, restore the solution, build the native library for both architectures, then build the solution:
 
 ```powershell
+msbuild .\WinUiAuto.sln /t:Restore /p:Configuration=Release /p:Platform=x64 /m
 msbuild .\UiAutoLib\UiAutoLib.vcxproj /t:Build /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 /m
 msbuild .\UiAutoLib\UiAutoLib.vcxproj /t:Build /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
-msbuild .\WinUiAuto.sln /t:Restore,Build /p:Configuration=Release /p:Platform=x64 /m
+msbuild .\WinUiAuto.sln /t:Build /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
 ```
 
-The same commands are run by [GitHub Actions](.github/workflows/build.yml). Legacy projects are kept in `UieFinder.sln`; the supported package and automation projects are in `WinUiAuto.sln`.
+The same build sequence is run by [GitHub Actions](.github/workflows/build.yml), followed by native, runtime, Studio, and generated-app tests and NuGet packing. `WinUiAuto.sln` contains the native library, managed API, runtime, Studio, generated-app template, Calculator sample, and test projects. The MCP host is run separately as shown below.
+
+Native projects currently default to Visual Studio 2026's v145 toolset. The explicit v143 override above matches CI and allows builds with the Visual Studio 2022 tools; apply it to the solution build as well as the native builds. If using the installed v145 toolset, omit the override consistently.
 
 Studio shares the native output folder for x64 and x86 builds. Its clean targets leave the shared `UiAutoLib.dll` to the native project, so Visual Studio's per-project **Rebuild All** does not delete it before dependent projects copy it.
+
+## Playback and skill format
+
+`AutomationPlayback` provides bounded locate retries, stable-bounds checks, cancellation, per-task results, and dry-run target validation. Recorded delays are capped at 30 seconds by default. `AutomationSkillRunner` executes versioned `.winui-skill.json` recordings and checks completion assertions after playback. Schema version 2 supports element existence/absence, text/value comparisons, and screenshot-change assertions; version 1 remains readable. See [`WinUiAutomation.Runtime`](WinUiAutomation.Runtime/README.md) for the format, options, and hosting constraints.
 
 ## Studio recording workflows
 
@@ -48,8 +56,8 @@ The generated C# sample in [`templates/WinUiAutomation.GeneratedApp/Program.cs`]
 5. Right-click the taskbar button **Microsoft 365 Copilot - 1 running window pinned**.
 6. Left-click **Close window** in the context menu.
 7. Click **Stop recording**.
-8. Click **C#** to generate the method and copy it to the clipboard. Paste the generated code into `Program.cs`, replacing the sample method as needed.
-9. Name the method `RunGeneratedAutomation_SearchCopilot`; make sure `Main` calls it.
+8. Click **C#** to generate the `RunGeneratedAutomation(IGeneratedAutomation automation, Action<int>? sleep = null)` method and copy it to the clipboard. Paste it into the template's `Program` class, replacing the sample method while retaining the adapter and interface.
+9. Name the method `RunGeneratedAutomation_SearchCopilot` to match the existing `Main` call, or update `Main` to call the new method through `new WinUiAutomationAdapter(automation)`.
 10. Run the generated app:
 
 ```powershell
@@ -76,7 +84,7 @@ dotnet run --project .\WinUiAutomation.McpServer\WinUiAutomation.McpServer.cspro
 
 The MCP server provides the execution tools; the AI client supplies the model and workflow. See [`WinUiAutomation.McpServer`](WinUiAutomation.McpServer/README.md) for hosting notes and [`WinUiAutomation.Runtime`](WinUiAutomation.Runtime/README.md) for the skill format and playback options.
 
-### 3. Run a saved skill directly cmd window
+### 3. Run a saved skill from PowerShell or Command Prompt
 
 An AI client with permission to execute local commands can run Studio as a console skill runner:
 
@@ -93,11 +101,11 @@ start "" /wait "C:\src\WinUiAuto\x64\Release\WinUiAutomation.Studio.exe" "C:\ski
 
 Studio remains a GUI-subsystem executable so normal launches do not open an extra console window. Interactive `cmd.exe` does not wait when it is invoked directly; playback output can obscure the prompt that was already displayed, making a keypress appear necessary. `start /wait` waits for playback and cleanup before displaying the next prompt. The empty `""` argument is the window-title placeholder required before a quoted executable path.
 
-Pass exactly one file path ending in `skill.json` (including `.winui-skill.json`). Studio loads the recording and uses the same playback as **Play**, without opening its WPF window. The process waits for playback, writes task statuses and a summary to stdout, and writes load or execution errors to stderr. Exit codes are `0` for successful playback, `1` for errors, failed tasks, or cancellation, and `2` for invalid runner arguments. With no skill-file argument, Studio opens normally. Clients should wait for the process to exit and capture both output streams.
+Pass exactly one file path ending in `skill.json` (including `.winui-skill.json`). Studio runs it through `AutomationSkillRunner` without opening its WPF window, executing recorded tasks and any completion assertions. The process waits for execution, writes task and assertion statuses and a playback summary to stdout, and writes load or execution errors to stderr. Exit codes are `0` when playback and all completion assertions succeed, `1` for errors, failed tasks or assertions, or cancellation, and `2` for extra arguments in skill-runner mode. With no skill-file argument, Studio opens normally. Clients should wait for the process to exit and capture both output streams.
 
-Each task result is written and flushed as that task completes, before the next task runs, rather than buffered until playback ends. Output includes the action and the target UI element's type and name when available, for example `Task 3: LeftClick on Button "Seven": Succeeded`. Tasks without a target, such as keyboard input, display the action and status without exposing the recorded keystrokes. Native automation is initialized and disposed on the playback STA thread; after cleanup, the runner writes its summary and exits.
+Each task result is written and flushed as that task completes, before the next task runs, rather than buffered until playback ends. Output includes the action and the target UI element's type and name when available, for example `Task 3: LeftClick on Button "Seven": Succeeded`. Tasks without a target, such as keyboard input, display the action and status without exposing the recorded keystrokes. Native automation is initialized and disposed on the runner's STA main thread. A completion assertion named `Calculator result` also causes the runner to print the located element's name or value; missing result text is an error.
 
-This runner sends real mouse and keyboard input and requires an interactive, unlocked desktop. Review skills before allowing execution. Like Studio's **Play**, it replays tasks only; use MCP `run_skill` when you also need completion assertions or dry-run options.
+This runner sends real mouse and keyboard input and requires an interactive, unlocked desktop. Review skills before allowing execution. Unlike Studio's GUI **Play**, it also evaluates completion assertions. Use MCP `run_skill` or the runtime API when you need configurable playback options such as dry-run validation.
 
 ## Calculator expression chat sample
 
@@ -105,8 +113,45 @@ See [`Samples\Calculator`](Samples/Calculator/README.md) for a console host that
 configured OpenAI-compatible endpoint by default or local Ollama with `--local`, a
 registrable `Modelfile`, and an `evaluate-expression` agent skill. It composes
 expression-specific skill JSON from the model's action/name plan and recorded node paths,
-then automatically runs Studio. Missing recorded controls are rejected;
-the supplied library currently supports digits 1 and 2, plus, and equals.
+then automatically runs Studio without a confirmation prompt or MCP server.
+
+The included Scientific Calculator recording contains digits 0-9, decimal and sign-toggle
+controls, arithmetic operators, parentheses, clear, equals, constants, powers, logarithms,
+and trigonometric controls. The host loads recordings recursively from `RecordedUiTasks`,
+preserves the first recording's two launch tasks, resolves the plan against recorded
+controls, and reuses their node paths, offsets, and timing. Unknown controls and invalid
+plans are rejected before playback. Recordings are machine-specific and English-language;
+review or replace them for your desktop before running the sample.
+
+After building x64 Release Studio, configure a complete OpenAI-compatible Chat Completions
+endpoint and run from the repository root:
+
+```powershell
+$env:WINUIAUTO_MODEL_API_KEY = "your-api-key"
+$env:WINUIAUTO_MODEL_ENDPOINT = "https://api.example.com/v1/chat/completions"
+$env:WINUIAUTO_MODEL_NAME = "your-model-name"
+dotnet run --project .\Samples\Calculator\Calculator.csproj -- --expression "12+21"
+```
+
+All three variables are required unless `--local` is supplied. For local Ollama,
+start its service, download the base model, register the sample model, and run:
+
+```powershell
+ollama pull qwen3-coder:30b
+ollama create calculator-agent -f .\Samples\Calculator\Modelfile
+dotnet run --project .\Samples\Calculator\Calculator.csproj -- --local --model calculator-agent --expression "12+21"
+```
+
+Omit `--expression` for an interactive prompt. The host prints the returned button
+sequence, saves a skill under `GeneratedSkills` in the working directory, and starts
+`x64\Release\WinUiAutomation.Studio.exe` (override with `--runner`). It propagates Studio's
+exit code; `--timeout-seconds` bounds runner execution (default 300 seconds).
+
+Generated skills require a recorded `CalculatorResults` target and add a completion
+assertion that locates it by automation ID without matching its changing display name.
+Studio prints the final result, for example `Calculator result: Display is 33`.
+This checks that the result element is present and readable, not that the arithmetic is
+correct. Do not interact with the desktop during playback.
 
 ### Why combine AI with recorded node paths?
 
