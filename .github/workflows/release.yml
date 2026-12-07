@@ -8,16 +8,24 @@ on:
 
 jobs:
   publish:
-    runs-on: windows-latest
+    runs-on: windows-2025-vs2026
     environment: nuget.org
     steps:
       - uses: actions/checkout@v7
       - uses: microsoft/setup-msbuild@v3
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
       - run: msbuild UiAutoLib\UiAutoLib.vcxproj /t:Build /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143 /m
       - run: msbuild UiAutoLib\UiAutoLib.vcxproj /t:Build /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m
+      - name: Publish bundled Studio
+        run: msbuild WinUiAutomation.Studio\WinUiAutomation.Studio.csproj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:PublishDir=..\artifacts\studio\win-x64\ /p:PlatformToolset=v143 /m
       - run: dotnet pack WinUiAuto.Windows\UiAutomation.Windows.csproj -c Release -o artifacts\packages
+      - name: Verify installed package developer workflow
+        shell: pwsh
+        run: |
+          $package = Get-ChildItem .\artifacts\packages\UiAutomation.Windows.*.nupkg
+          if (@($package).Count -ne 1) { throw "Expected one NuGet package." }
+          .\scripts\Test-NuGetPackage.ps1 -PackagePath $package.FullName
       - name: Publish to NuGet.org
         run: dotnet nuget push "artifacts\packages\UiAutomation.Windows.[0-9]*.nupkg" --api-key "${{ secrets.NUGET_API_KEY }}" --source https://api.nuget.org/v3/index.json --skip-duplicate

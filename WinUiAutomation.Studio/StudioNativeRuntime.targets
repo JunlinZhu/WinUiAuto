@@ -1,0 +1,9 @@
+<Project>
+  <Target Name="GetX64RedistributableFiles" Returns="@(_X64RedistributableFile)">
+	<ItemGroup>
+	  <_X64RedistributableFile Include="$(VCToolsRedistInstallDir)x64\Microsoft.VC*.CRT\*.dll" />
+	</ItemGroup>
+	<Error Condition="'$(VCToolsRedistInstallDir)' == '' Or '@(_X64RedistributableFile)' == ''"
+		   Text="Install the MSVC x64 redistributable files for the selected toolset before publishing Studio." />
+  </Target>
+</Project>

@@ -1,0 +1,16 @@
+<Project>
+  <PropertyGroup>
+	<WinUiAutomationStudioPath>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\tools\win-x64\WinUiAutomation.Studio.exe'))</WinUiAutomationStudioPath>
+  </PropertyGroup>
+
+  <Target Name="ShowAutomationStudioPath">
+	<Error Condition="!Exists('$(WinUiAutomationStudioPath)')"
+		   Text="Bundled WinUiAutomation Studio was not found at $(WinUiAutomationStudioPath). Restore the UiAutomation.Windows package." />
+	<Message Text="WinUiAutomation Studio: $(WinUiAutomationStudioPath)" Importance="high" />
+  </Target>
+
+  <Target Name="OpenAutomationStudio" DependsOnTargets="ShowAutomationStudioPath">
+	<Error Condition="'$(OS)' != 'Windows_NT'" Text="WinUiAutomation Studio requires Windows." />
+	<Exec Command="start &quot;WinUiAutomation Studio&quot; &quot;$(WinUiAutomationStudioPath)&quot;" />
+  </Target>
+</Project>

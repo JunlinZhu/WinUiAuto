@@ -196,7 +196,7 @@
                         >
                     <Button.ToolTip>
                         <ToolTip>
-                            <TextBlock Text="Generate C# automation code" />
+                            <TextBlock Text="Generate a C# method for recorded UI tasks. Paste into WinUiAutomation.GeneratedApp to run as-is or add custom logic." />
                         </ToolTip>
                     </Button.ToolTip>
                 </Button>
@@ -207,7 +207,7 @@
                         >
                     <Button.ToolTip>
                         <ToolTip>
-                            <TextBlock Text="Generate versioned skill JSON" />
+                            <TextBlock Text="Load a skill when Node Path is empty; otherwise save recorded UI as a skill" />
                         </ToolTip>
                     </Button.ToolTip>
                 </Button>

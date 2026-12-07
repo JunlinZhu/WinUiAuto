@@ -2,7 +2,7 @@
 
 `WinUiAutomation.Runtime` executes recorded or agent-generated Windows UI task sequences without depending on WPF or Studio.
 
-Targets .NET 8 on Windows. Native execution requires an x86 or x64 process,
+Targets .NET 10 on Windows. Native execution requires an x86 or x64 process,
 the matching `UiAutoLib.dll`, and an interactive, unlocked desktop. See the root
 [build instructions](../README.md#build). The snippets assume an STA host and
 an existing recorded `nodePath` and `cancellationToken`.

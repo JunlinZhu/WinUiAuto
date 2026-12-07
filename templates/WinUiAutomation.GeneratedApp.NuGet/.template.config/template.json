@@ -1,0 +1,18 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "UiAutomation contributors",
+  "classifications": ["Windows", "UI Automation", "Console"],
+  "identity": "WinUiAutomation.GeneratedApp",
+  "name": "Windows UI Automation App",
+  "shortName": "winui-automation",
+  "sourceName": "WinUiAutomation.GeneratedApp",
+  "defaultName": "MyAutomationApp",
+  "description": "A .NET 10 x64 app for running C# generated from recorded UI tasks in WinUiAutomation Studio.",
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "primaryOutputs": [
+    { "path": "WinUiAutomation.GeneratedApp.csproj" }
+  ]
+}

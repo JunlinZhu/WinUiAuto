@@ -5,7 +5,7 @@ Windows UI Automation libraries and tools for capturing, locating, inspecting, a
 ## Projects
 
 - `UiAutoLib` - native Windows UI Automation and input library for x86 and x64.
-- `WinUiAuto.Windows` - packable .NET 8 Windows API (`UiAutomation.Windows`) with native runtime assets.
+- `WinUiAuto.Windows` - packable .NET 10 Windows API (`UiAutomation.Windows`) with native runtime assets.
 - `WinUiAutomation.Runtime` - bounded playback and versioned automation skills.
 - `WinUiAutomation.McpServer` - standalone JSON-RPC/stdio host for snapshots, locating, actions, screenshots, and skill execution; built separately from the solution.
 - `WinUiAutomation.Studio` - WPF recorder, editor, and command-line skill runner.
@@ -16,8 +16,8 @@ Windows UI Automation libraries and tools for capturing, locating, inspecting, a
 ## Requirements
 
 - Windows 10 or later
-- Visual Studio 2022 or later with **Desktop development with C++**, **.NET desktop development** (including WPF), a Windows SDK, and the MSVC v143 build tools for the commands below
-- .NET 8 SDK
+- Visual Studio 2026 or later with **Desktop development with C++**, **.NET desktop development** (including WPF), a Windows SDK, and the MSVC v143 build tools for the commands below
+- .NET 10 SDK
 - An interactive, unlocked Windows desktop session for UI Automation and MCP use
 
 ## Build
@@ -33,7 +33,7 @@ msbuild .\WinUiAuto.sln /t:Build /p:Configuration=Release /p:Platform=x64 /p:Pla
 
 The same build sequence is run by [GitHub Actions](.github/workflows/build.yml), followed by native, runtime, Studio, and generated-app tests and NuGet packing. `WinUiAuto.sln` contains the native library, managed API, runtime, Studio, generated-app template, Calculator sample, and test projects. The MCP host is run separately as shown below.
 
-Native projects currently default to Visual Studio 2026's v145 toolset. The explicit v143 override above matches CI and allows builds with the Visual Studio 2022 tools; apply it to the solution build as well as the native builds. If using the installed v145 toolset, omit the override consistently.
+Native projects currently default to Visual Studio 2026's v145 toolset. The explicit v143 override above matches CI and uses the MSVC v143 tools installed alongside Visual Studio 2026; apply it to the solution build as well as the native builds. If using the installed v145 toolset, omit the override consistently. The managed .NET 10 projects require Visual Studio 2026 even when using the older native toolset.
 
 Studio shares the native output folder for x64 and x86 builds. Its clean targets leave the shared `UiAutoLib.dll` to the native project, so Visual Studio's per-project **Rebuild All** does not delete it before dependent projects copy it.
 
@@ -68,11 +68,11 @@ The Search/Copilot targets depend on the Windows version and installed apps, so 
 
 ### 2. Save an automation skill and use it in an AI workflow
 
-Studio's **Skill** button creates versioned automation-skill JSON (`.winui-skill.json`), not a Markdown `SKILL.md` file. The JSON is the executable recording that the repository's runtime and MCP server understand.
+Studio's **Skill** button loads or saves versioned automation-skill JSON (`.winui-skill.json`), not a Markdown `SKILL.md` file. The JSON is the executable recording that the repository's runtime and MCP server understand.
 
 1. Record and verify the UI actions as in the first scenario, then stop recording.
-2. Click **Skill**. Studio copies the versioned skill JSON to the clipboard and displays it in the **Skill JSON** tab.
-3. Double-click the top **Node Path** text box. If it is empty, choose a saved `.winui-skill.json` file to load. If it contains recorded UI node paths, choose a location to save the recorded UI paths and actions as a `.winui-skill.json` file, such as `SearchCopilot.winui-skill.json`.
+2. Click **Skill**. If the top **Node Path** text box contains recorded UI node paths, choose a location to save the recorded UI paths and actions as a `.winui-skill.json` file, such as `SearchCopilot.winui-skill.json`.
+3. To load an existing skill, click **Clear** to empty **Node Path**, then click **Skill** and choose a saved `.winui-skill.json` file. Double-clicking **Node Path** uses the same load/save behavior. The **Skill JSON** tab displays the versioned JSON for the recording.
 4. Configure an MCP-capable AI client to start the repository's server in the same interactive desktop session. The server command is:
 
 ```powershell
@@ -180,11 +180,46 @@ and AI output should not be treated as proof that the intended result was correc
 
 ## Package
 
-Build the native libraries first, then create the NuGet package:
+The `UiAutomation.Windows` NuGet package includes the managed API, x86/x64 native
+libraries, and the self-contained x64 Studio recorder and skill runner under
+`tools\win-x64`, plus a standalone `dotnet new` app template. Studio does not require
+a separate .NET installation. The library
+targets .NET 10 on Windows; the bundled Studio requires 64-bit Windows and an
+interactive, unlocked desktop. Installing the package does not launch Studio or
+copy its tools into your application's output directory.
+
+After installing the library in a project, use `dotnet msbuild -t:OpenAutomationStudio`
+to launch Studio or `dotnet msbuild -t:ShowAutomationStudioPath` to locate it,
+including when using a customized NuGet cache.
+
+To create an app without cloning the repository or building C++ projects:
 
 ```powershell
+dotnet new install UiAutomation.Windows::0.1.0
+dotnet new winui-automation -n MyAutomationApp
+Set-Location .\MyAutomationApp
+dotnet restore
+dotnet msbuild -t:OpenAutomationStudio
+```
+
+Click Studio's **C#** button after recording. Replace the starter's entire
+`RunGeneratedAutomation` method with the copied method, add logic if needed, and
+run `dotnet run -c Release`. The starter supplies the adapter and STA entry point
+and initially sends no input. The generated app requires the .NET 10 SDK to build
+and the .NET 10 desktop runtime to run. For local, unpublished packages, see the
+[package README](WinUiAuto.Windows/README.md#create-an-automation-app-from-the-same-package).
+
+Build the native libraries first, then publish Studio from a Visual Studio
+Developer PowerShell and create the NuGet package:
+
+```powershell
+msbuild .\WinUiAutomation.Studio\WinUiAutomation.Studio.csproj /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:PublishDir=..\artifacts\studio\win-x64\ /p:PlatformToolset=v143 /m
 dotnet pack .\WinUiAuto.Windows\UiAutomation.Windows.csproj -c Release -o .\artifacts\packages
 ```
+
+See the build section above for the v143/v145 toolset choice. See the
+[package README](WinUiAuto.Windows/README.md#bundled-studio-recorder-and-skill-runner)
+for launching Studio from an installed package.
 
 See [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) for C# and PowerShell examples and [`docs/PUBLISHING.md`](docs/PUBLISHING.md) for release steps.
 
