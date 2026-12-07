@@ -58,10 +58,19 @@ Use `-LaunchStudio` on an interactive desktop to additionally verify the explici
 launcher; the script closes only the Studio process from its temporary cache.
 Build and release CI run the noninteractive check before upload or publication.
 
-6. Inspect the generated `.nupkg` and `.snupkg`, then publish using a protected NuGet API key:
+6. Publish from GitHub Actions using NuGet Trusted Publishing (recommended).
 
-```powershell
-dotnet nuget push .\artifacts\packages\*.nupkg --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY
-```
+On NuGet.org, confirm your account, then register a trusted publisher for this
+repository with owner `JunlinZhu`, repository `WinUiAuto`, workflow file
+`release.yml`, and environment `nuget.org`. Use the workflow filename only, not
+`.github/workflows/release.yml`. Add the NuGet profile username (not email) as a
+GitHub Actions secret named `NUGET_USER`. The release workflow requests a GitHub
+OIDC token, exchanges it for a short-lived NuGet credential, and pushes the
+verified package. No long-lived NuGet API key secret is required.
 
-Never commit API keys or publish credentials. Package metadata points at the canonical repository URL and declares the MIT license.
+To publish, update the package version to a new unused version, then push a
+matching `v<version>` tag (for example `v0.1.1`). The `publish-nuget` workflow
+builds, packs, verifies, and publishes the package. NuGet versions cannot be
+replaced once published. For manual command-line publishing, NuGet API keys are
+still supported; keep them secure and never commit them. Package metadata points
+at the canonical repository URL and declares the MIT license.
