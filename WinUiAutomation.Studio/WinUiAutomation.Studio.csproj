@@ -22,18 +22,26 @@
     <ProjectReference Include="..\WinUiAutomation.Runtime\WinUiAutomation.Runtime.csproj" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(Platform)' == 'x64' Or '$(Platform)' == 'AnyCPU'">
-    <None Include="..\x64\$(Configuration)\UiAutoLib.dll"
-          Link="UiAutoLib.dll"
-          CopyToOutputDirectory="PreserveNewest"
-          Visible="false" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(Platform)' == 'x86'">
-    <None Include="..\$(Configuration)\UiAutoLib.dll"
-          Link="UiAutoLib.dll"
-          CopyToOutputDirectory="PreserveNewest"
-          Visible="false" />
-  </ItemGroup>
+  <Target Name="ResolveStudioNativeLibrary" BeforeTargets="AssignTargetPaths">
+    <PropertyGroup>
+      <_StudioNativePlatform>x64</_StudioNativePlatform>
+      <_StudioNativePlatform Condition="'$(Platform)' == 'x86'">Win32</_StudioNativePlatform>
+    </PropertyGroup>
+    <MSBuild Projects="..\UiAutoLib\UiAutoLib.vcxproj"
+             Targets="GetTargetPath"
+             Properties="Configuration=$(Configuration);Platform=$(_StudioNativePlatform)">
+      <Output TaskParameter="TargetOutputs" ItemName="_StudioNativeLibrary" />
+    </MSBuild>
+    <Error Condition="'@(_StudioNativeLibrary)' == ''"
+           Text="Could not resolve the UiAutoLib output path for Studio." />
+    <ItemGroup>
+      <None Include="@(_StudioNativeLibrary)"
+            Link="UiAutoLib.dll"
+            CopyToOutputDirectory="PreserveNewest"
+            CopyToPublishDirectory="PreserveNewest"
+            Visible="false" />
+    </ItemGroup>
+  </Target>
 
   <!-- .cs and .xaml files are picked up automatically by the SDK's default globs;
        these entries just restore the codegen metadata VS needs for the designer files -->

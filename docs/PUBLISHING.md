@@ -27,6 +27,9 @@ v145 toolset. Use the dedicated `artifacts\studio\win-x64` publish directory, no
 the shared solution output, which can contain tests and local logs. Republish Studio
 after source changes before packing.
 
+Studio resolves `UiAutoLib.dll` from the native project's evaluated output path,
+so publishing works with both standalone project builds and solution builds.
+
 4. Pack the Windows API project:
 
 ```powershell
