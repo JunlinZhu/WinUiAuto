@@ -8,7 +8,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <PackageId>UiAutomation.Windows</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Authors>UiAutomation contributors</Authors>
     <Description>Record, locate, inspect, and automate Windows UI elements using reusable UI node paths. Includes the self-contained x64 Studio recorder and skill runner and a dotnet new app template.</Description>
     <PackageTags>windows;ui-automation;uiautomation;testing;powershell</PackageTags>
