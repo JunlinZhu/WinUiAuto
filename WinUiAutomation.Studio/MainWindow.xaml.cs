@@ -802,7 +802,10 @@ namespace WinUiAutomation.Studio
                         sb.AppendLine();
                     }
 
-                    sb.AppendLine(IndentCodeBlock(uiTask.CreateCSCode(nOrder++, nOrderFocused), "\t"));
+                    sb.AppendLine(IndentCodeBlock(uiTask.CreateCSCode(nOrder++, nOrderFocused,
+                        checkboxRemoveName.IsChecked == true,
+                        checkboxRemoveClassName.IsChecked == true,
+                        checkboxRemoveAutoId.IsChecked == true), "\t"));
 
                     if (uiTask == RecordedUiTask.s_listRecordedUi.Last())
                     {

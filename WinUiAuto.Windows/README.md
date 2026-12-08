@@ -1,171 +1,156 @@
 # UiAutomation.Windows
 
-`UiAutomation.Windows` provides a managed API for recording a reusable node path to a Windows UI element, locating the element later, inspecting its state, and replaying mouse or keyboard input.
+Record Windows UI interactions with the bundled **WinUiAutomation Studio**, then
+replay them, save them as a skill, or generate a C# automation method.
 
-## Start here: I downloaded the NuGet package
+## Quick start: record your first automation
 
-These instructions use the `.nupkg` file you downloaded, without requiring a
-repository checkout or a C++ build. Use a 64-bit Windows 10 or later PC with the
-.NET 10 SDK installed. Studio requires an interactive, unlocked desktop; building
-and running the generated app also requires the .NET 10 SDK/runtime.
+Studio requires **64-bit Windows 10 or later** and an interactive, unlocked
+desktop. It is self-contained; you do not need to install .NET or Visual C++
+runtimes just to record.
 
-The following commands work in Command Prompt (`cmd.exe`) or PowerShell. Replace
-`C:\Downloads` with the folder containing your package and use the actual package
-version in its filename. Start in the parent folder where you want the new app:
+0. **Download or install [UiAutomation.Windows](https://www.nuget.org/packages/UiAutomation.Windows).**
+   Download the `.nupkg`, or install it in an existing project with
+	  `dotnet add package UiAutomation.Windows`.
+1. **Locate and run `WinUiAutomation.Studio.exe`.** For a downloaded package,
+   rename a copy of the `.nupkg` to `.zip`, extract it, and open the executable in
+   `tools\win-x64`. Keep all files and language subfolders together. For an
+   installed package, run `dotnet msbuild -t:OpenAutomationStudio` from the project
+   directory; `dotnet msbuild -t:ShowAutomationStudioPath` shows its location.
+2. Click **Record** to start recording.
+3. Move the mouse cursor over the target element and wait for its bounding
+   rectangle to turn green.
+4. Left-click, right-click, or double-click the element, or enter keyboard input.
+5. Repeat steps 3-4 for the remaining actions.
+6. Click **Stop Recording** to finish.
+7. Choose what to do with the recorded UI tasks:
+   - **Play**: replay the tasks.
+   - **Skill**: save the tasks as a `.winui-skill.json` file. To load a saved skill,
+	 use **Clear**, then **Skill** when the Node Path field is empty.
+   - **C#**: copy a generated automation method to the clipboard.
 
-```bat
-md MyUiAutomation
-cd MyUiAutomation
+Before clicking **C#**, optionally check **Name**, **Class**, or **AutoID** under
+**Selector fields to omit** to set those fields to empty strings in every
+generated node path. Unchecked fields and the original recording are preserved.
 
-REM Install the template from the downloaded package.
-dotnet new install C:\Downloads\UiAutomation.Windows.0.1.0.nupkg
+**Playback and generated code send real mouse and keyboard input.** Review the
+tasks before running them, and do not interact with the desktop during playback.
 
-REM Create the app in a subfolder.
-dotnet new winui-automation -n MyAutomationApp
-cd MyAutomationApp
+## Create an automation app from the recorded C# method
 
-REM Restore from the downloaded package using a local cache. This avoids reusing
-REM an older package with the same version from your normal NuGet cache.
-dotnet restore .\MyAutomationApp.csproj --packages .\.nuget-packages --source C:\Downloads --source https://api.nuget.org/v3/index.json
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+The package includes an x64 app template; no repository checkout or C++ build is
+required. Commands below use PowerShell. Replace `C:\Downloads` and `0.1.1` with
+your package folder and version.
 
-REM Locate Studio or open it.
-dotnet msbuild .\MyAutomationApp.csproj -t:ShowAutomationStudioPath
-dotnet msbuild .\MyAutomationApp.csproj -t:OpenAutomationStudio
-```
+1. Install the template from the same package used for recording:
 
-If the package is installed from NuGet.org instead of a downloaded file, use its
-package ID and version:
+   ```powershell
+   dotnet new install C:\Downloads\UiAutomation.Windows.0.1.1.nupkg
+   ```
 
-```bat
-md MyUiAutomation
-cd MyUiAutomation
-dotnet new install UiAutomation.Windows::0.1.0
-dotnet new winui-automation -n MyAutomationApp
-cd MyAutomationApp
-dotnet restore .\MyAutomationApp.csproj
-dotnet msbuild .\MyAutomationApp.csproj -t:OpenAutomationStudio
-```
+	  For NuGet.org instead, use `dotnet new install UiAutomation.Windows` to install
+   the latest published version.
 
-In Studio, record and verify your tasks, then click **C#**. In the generated
-`Program.cs`, replace the entire placeholder `RunGeneratedAutomation` method
-with the copied method. Keep the provided STA entry point, interface, and adapter;
-you can add your own logic around the generated method. Build and run the app with:
+2. Create the app in a new subfolder:
 
-```powershell
-dotnet run --project .\MyAutomationApp.csproj -c Release
-```
+   ```powershell
+   dotnet new winui-automation -n MyAutomationApp
+   Set-Location .\MyAutomationApp
+   ```
 
-The untouched starter only prints instructions and sends no input. Generated
-methods send real mouse and keyboard input, so review the code before running it.
-The project is x64, uses the package's native assets, and does not require the
-repository or a native C++ build.
+3. Restore using your downloaded package folder and a project-local cache:
 
-If MSBuild reports that `ShowAutomationStudioPath` does not exist, the project
-has not imported the package's targets. Restore using the downloaded package's
-folder as shown above, and make sure the project references the same package
-version as the file you installed. A package already cached or published under an
-older version cannot be replaced in place; use the matching package/version or
-publish and install a new version. Run the target with the `.csproj` path from the
-project directory so MSBuild evaluates the app that restored the package.
+   ```powershell
+   dotnet restore .\MyAutomationApp.csproj --packages .\.nuget-packages --source C:\Downloads --source https://api.nuget.org/v3/index.json
+   ```
 
-## Requirements and hosting
+   If using the published NuGet.org package, `dotnet restore` is sufficient.
 
-Targets .NET 10 on Windows and supports x86 and x64 processes. Create and dispose one
-`WinUiAutomation` instance per process/session, keep native calls on an STA thread,
-and use an interactive, unlocked desktop. The snippets below belong inside an
-STA entry point or worker. Build the consuming process for x86 or x64; `AnyCPU`
-with `Prefer32Bit` can make native DLL selection ambiguous.
+4. In Studio, click **C#** again if needed. In the new app's `Program.cs`, replace
+   the **entire** placeholder `RunGeneratedAutomation` method with the copied
+   method. Keep the supplied STA entry point, `IGeneratedAutomation` interface,
+   and adapter. You can add custom logic around the generated method.
+
+5. Prepare the target desktop as it was at the start of the recording, review
+   the code, then build and run:
+
+   ```powershell
+   dotnet run --project .\MyAutomationApp.csproj -c Release
+   ```
+
+The untouched starter only prints instructions and sends no input. The generated
+app targets .NET 10 Windows x64; the package supplies its native DLL and x64
+Visual C++ dependencies. Running the app requires the .NET 10 desktop runtime
+(included with the SDK).
+
+## Videos and demos
+
+[Introducing WinUiAuto: Windows UI automation for code and AI workflows](https://github.com/JunlinZhu/WinUiAuto/discussions/18)
+
+Overview and video introducing Studio recording, reusable UI targets,
+C# generation, and AI-assisted workflows.
+
+[Create a C# automation app launching Microsoft Edge, click on MSN - Sports page](https://github.com/JunlinZhu/WinUiAuto/discussions/22)
+
+Video walkthrough of an Edge automation: open MSN Sports, scroll, copy text,
+and close the browser window.
+
+[AI Calculator demo](https://github.com/JunlinZhu/WinUiAuto/discussions/16)
+
+For users interested in AI-created automation: an AI model converts a math
+expression into Calculator button clicks, and Studio executes them using
+recorded node paths. See the [Calculator source code](https://github.com/JunlinZhu/WinUiAuto/tree/master/Samples/Calculator)
+and [sample setup instructions](../Samples/Calculator/README.md).
+
+## Advanced reference
+
+<details>
+<summary>Hosting, command-line skill playback, troubleshooting, and API examples</summary>
+
+### Requirements and hosting
+
+The managed API targets .NET 10 on Windows and supports x86 and x64 processes.
+Create and dispose one `WinUiAutomation` instance per process/session, keep native
+calls on an STA thread, and use an interactive, unlocked desktop. Build for x86
+or x64; `AnyCPU` with `Prefer32Bit` can make native DLL selection ambiguous.
 
 The NuGet package includes native assets under `runtimes\win-x86\native` and
 `runtimes\win-x64\native`. Repository project-reference consumers must also make
 the matching `UiAutoLib.dll` available at runtime. See the root [build and package
 instructions](../README.md#package) and [getting started](../docs/GETTING-STARTED.md).
 
-## Bundled Studio recorder and skill runner
+### Command-line skill playback
 
-The same NuGet download includes `WinUiAutomation.Studio.exe` and its dependencies
-under `tools\win-x64`. This is a self-contained x64 application with the .NET 10 desktop
-runtime and app-local Visual C++ runtime included; no separate .NET or Visual C++
-runtime installation is needed for Studio. It requires
-64-bit Windows 10 or later and an interactive, unlocked desktop. Keep all files in
-the tools folder together, including its language subdirectories.
-
-Install the library package in your project:
-
-```powershell
-dotnet add package UiAutomation.Windows --version 0.1.0
-```
-
-From the project directory, launch or locate the recorder after restore:
-
-```powershell
-dotnet msbuild -t:OpenAutomationStudio
-dotnet msbuild -t:ShowAutomationStudioPath
-```
-
-These targets resolve the installed package's location even with a customized
-NuGet cache. They do not launch Studio automatically during restore or build, or
-copy the tool into your application's output directory. For command-line skill
-playback, obtain the executable path:
+The Studio MSBuild targets resolve the installed package's location even with a
+customized NuGet cache. They do not launch Studio during restore or build, or copy
+it into your application's output directory. From the restored project directory,
+run a reviewed skill without opening the editor:
 
 ```powershell
 $studio = (dotnet msbuild -nologo -getProperty:WinUiAutomationStudioPath).Trim()
-```
-
-Use **Record** to capture actions and node paths, **Verify** to check targets,
-**Play** to replay them, **C#** to generate code, and **Skill** to load or save
-`.winui-skill.json`. To run a previously recorded or AI-generated skill without
-opening the editor:
-
-```powershell
 $runner = Start-Process $studio -ArgumentList '"C:\skills\SearchCopilot.winui-skill.json"' -NoNewWindow -Wait -PassThru
 $runner.ExitCode
 ```
 
 Exit code `0` means playback and completion assertions succeeded; `1` means a
-failure or cancellation; `2` means extra arguments in skill-runner mode. Review
-recorded or AI-generated skills before execution: they send real mouse and
-keyboard input, and their node paths must match the target desktop.
+failure or cancellation; `2` means extra arguments in skill-runner mode. Recorded
+or AI-generated skills send real input, and their paths must match the desktop.
+For bounded playback, dry-run options, and completion assertions, see
+[WinUiAutomation.Runtime](../WinUiAutomation.Runtime/README.md).
 
-## Create an automation app from the same package
+### Troubleshooting package setup
 
-Install the included template with the .NET 10 SDK, then create an app:
+If MSBuild reports that `ShowAutomationStudioPath` does not exist, the project has
+not imported the package's targets. Restore using the downloaded package folder
+as shown above, and check that the project references the same package version.
+An older cached or published package cannot be replaced in place; use a matching
+package/version or publish and install a new version. Run the target from the
+project directory with the `.csproj` path so MSBuild evaluates the correct app.
 
-```powershell
-dotnet new install UiAutomation.Windows::0.1.0
-dotnet new winui-automation -n MyAutomationApp
-Set-Location .\MyAutomationApp
-dotnet restore
-dotnet msbuild -t:OpenAutomationStudio
-```
+### Capture, locate, and act
 
-For a locally downloaded package, replace the install command with:
-
-```powershell
-dotnet new install C:\downloads\UiAutomation.Windows.0.1.0.nupkg
-```
-
-When the package is not yet published, restore the generated project with your
-local package folder as an additional source:
-
-```powershell
-dotnet restore --source C:\downloads --source https://api.nuget.org/v3/index.json
-```
-
-Record tasks in Studio and click **C#**. Replace the entire placeholder
-`RunGeneratedAutomation` method in `Program.cs` with the copied method, then use
-`dotnet run -c Release`. The template supplies the adapter and STA entry point;
-no method renaming, repository checkout, or C++ build is required. You can add
-custom logic around the generated code. The initial placeholder only prints
-instructions and sends no input.
-
-The generated app targets .NET 10 Windows x64 and references the same package
-version used to install the template. The package supplies its native DLL and
-x64 Visual C++ dependencies; running the app requires the .NET 10 desktop runtime.
-The existing repository `WinUiAutomation.GeneratedApp` remains a separate recorded
-demo rather than the harmless starter.
-
-## Capture, locate, and act
+These snippets belong inside an STA entry point or worker.
 
 ```csharp
 using UiAutomation.Windows;
@@ -211,9 +196,7 @@ explicit nonzero snapshot and screenshot roots to allowed process IDs or window
 handles. A zero `rootWindow` selects the desktop and bypasses that root allow-list
 check; scope is not a general sandbox for mouse or keyboard input.
 
-For bounded playback, dry-run options, and completion assertions, use
-[WinUiAutomation.Runtime](../WinUiAutomation.Runtime/README.md). The
-[Calculator sample](../Samples/Calculator/README.md) uses AI to plan arbitrary math
-expressions with supported recorded controls, while this library supplies the
-machine-specific selectors and real desktop interaction. Review automation before
-execution and check locate results and exceptions rather than assuming input succeeded.
+Review automation before execution and check locate results and exceptions
+rather than assuming input succeeded.
+
+</details>

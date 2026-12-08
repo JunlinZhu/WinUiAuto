@@ -213,15 +213,18 @@ namespace WinUiAutomation.Studio
             return AutomationSkillJson.Serialize(AutomationSkill.FromSequence(sequence));
         }
 
-        private static void WriteNode(Utf8JsonWriter writer, UiTreeNode node, bool removeName = false, bool removeClassName = false, bool removeAutoId = false)
+        private static void WriteNode(Utf8JsonWriter writer, UiTreeNode node, bool removeName = false, bool removeClassName = false, bool removeAutoId = false, bool emptyRemovedFields = false)
         {
             writer.WriteStartObject();
             writer.WriteString("controlType", node.Tag ?? string.Empty);
             writer.WriteNumber("position", node.Position);
 
-            if (!removeAutoId && !string.IsNullOrEmpty(node.AutomationId)) writer.WriteString("automationId", node.AutomationId);
-            if (!removeClassName && !string.IsNullOrEmpty(node.ClassName)) writer.WriteString("className", node.ClassName);
-            if (!removeName && !string.IsNullOrEmpty(node.Name)) writer.WriteString("name", node.Name);
+            if (removeAutoId && emptyRemovedFields) writer.WriteString("automationId", string.Empty);
+            else if (!removeAutoId && !string.IsNullOrEmpty(node.AutomationId)) writer.WriteString("automationId", node.AutomationId);
+            if (removeClassName && emptyRemovedFields) writer.WriteString("className", string.Empty);
+            else if (!removeClassName && !string.IsNullOrEmpty(node.ClassName)) writer.WriteString("className", node.ClassName);
+            if (removeName && emptyRemovedFields) writer.WriteString("name", string.Empty);
+            else if (!removeName && !string.IsNullOrEmpty(node.Name)) writer.WriteString("name", node.Name);
             if (!string.IsNullOrEmpty(node.FullDescription)) writer.WriteString("fullDescription", node.FullDescription);
             if (!string.IsNullOrEmpty(node.ExpandCollapseState)) writer.WriteString("expandCollapseState", node.ExpandCollapseState);
             if (!string.IsNullOrEmpty(node.ItemType)) writer.WriteString("itemType", node.ItemType);
@@ -554,7 +557,7 @@ namespace WinUiAutomation.Studio
             return new UiTreeNode(null);
         }
 
-        private static string SerializePathNodes(List<UiTreeNode> nodes, bool removeName = false, bool removeClassName = false, bool removeAutoId = false)
+        private static string SerializePathNodes(List<UiTreeNode> nodes, bool removeName = false, bool removeClassName = false, bool removeAutoId = false, bool emptyRemovedFields = false)
         {
             if (nodes == null || nodes.Count == 0) return "[]";
 
@@ -566,7 +569,7 @@ namespace WinUiAutomation.Studio
                     foreach (var n in nodes)
                     {
                         if (n == null) continue;
-                        WriteNode(writer, n, removeName, removeClassName, removeAutoId);
+                        WriteNode(writer, n, removeName, removeClassName, removeAutoId, emptyRemovedFields);
                     }
                     writer.WriteEndArray();
                     writer.Flush();
@@ -644,7 +647,7 @@ namespace WinUiAutomation.Studio
             return s.Replace("&lt;", "<").Replace("&gt;", ">").Replace("&amp;", "&").Replace("''", "'");
         }
 
-        public string CreateCSCode(int nOrder, int nOrderFocused)
+        public string CreateCSCode(int nOrder, int nOrderFocused, bool removeName = false, bool removeClassName = false, bool removeAutoId = false)
         {
             StringBuilder sb = new StringBuilder();
 
@@ -672,7 +675,10 @@ namespace WinUiAutomation.Studio
             string actionName = this.UiTaskName == EnumUiTaskName.LeftDblClick ? "LeftDoubleClick" : this.UiTaskName.ToString();
 
             sb.AppendLine($"string {jsonVariable} = \"\"\"");
-            foreach (var line in this.GetJson().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            string json = removeName || removeClassName || removeAutoId
+                ? SerializePathNodes(_pathNodes, removeName, removeClassName, removeAutoId, emptyRemovedFields: true)
+                : GetJson();
+            foreach (var line in json.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 sb.AppendLine(line.Trim());
             }
