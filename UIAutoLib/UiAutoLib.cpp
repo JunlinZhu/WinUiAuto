@@ -152,7 +152,7 @@ UIAUTOLIB_CAPI void WINAPI UnInit()
 // Returns the node descriptor for the UI element located at the given screen coordinates.
 UIAUTOLIB_CAPI ULONG WINAPI CaptureUiPath(_In_ long left, _In_ long top, _In_ BOOL bLeafToRoot, _Out_writes_to_(nMaxCount, return) LPWSTR lpUiPath, _In_ int nMaxCount, _Out_ RECT* pRect)
 {
-    if (!lpUiPath || nMaxCount <= 0) {
+    if (!lpUiPath || !pRect || nMaxCount <= 0) {
         return E_INVALIDARG;
     }
 

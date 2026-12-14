@@ -38,7 +38,8 @@ dotnet pack .\WinUiAuto.Windows\UiAutomation.Windows.csproj -c Release -o .\arti
 
 The `.nupkg` is the single end-user download: it includes the managed API, x86/x64
 native assets, and Studio with its .NET 10 desktop runtime, app-local Visual C++ runtime,
-and dependencies under `tools\win-x64`. It also includes opt-in Studio launch/discovery
+and dependencies under `tools\win-x64`. `WinUiAuto.png` is included at the package
+root and declared as the NuGet package icon. It also includes opt-in Studio launch/discovery
 targets under `buildTransitive` and the portable `winui-automation` project template
 under `templates`. The template's package reference is stamped with `PackageVersion`
 during packing, including version overrides. The optional `.snupkg` contains library
@@ -49,7 +50,7 @@ are missing.
 5. Verify the installed package and template before publishing:
 
 ```powershell
-.\scripts\Test-NuGetPackage.ps1 -PackagePath .\artifacts\packages\UiAutomation.Windows.0.1.0.nupkg
+.\scripts\Test-NuGetPackage.ps1 -PackagePath .\artifacts\packages\UiAutomation.Windows.0.1.2.nupkg
 ```
 
 This installs the actual package into an isolated template hive, restores from a

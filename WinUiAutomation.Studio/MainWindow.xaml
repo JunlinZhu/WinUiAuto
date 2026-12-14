@@ -7,7 +7,7 @@
         mc:Ignorable="d"
         Loaded="Window_Loaded"
         Closed="Window_Closed"
-        Title="WinUiAutomation Studio" Height="500" Width="550">
+        Title="WinUiAutomation Studio" Height="500" Width="650" MinWidth="650">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -134,6 +134,7 @@
                 <ColumnDefinition Width="85" />
                 <ColumnDefinition Width="40" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <Grid Grid.Column="0">
@@ -211,6 +212,10 @@
                         </ToolTip>
                     </Button.ToolTip>
                 </Button>
+            </Grid>
+            <Grid Grid.Column="7">
+                <Button Content="WinApp" Name="btnGenerateWinApp" Click="btnGenerateWinApp_Click" Margin="7,1,7,1" Height="30" VerticalAlignment="Center"
+                        ToolTip="Save recorded UI tasks as a PowerShell script of winapp ui commands and copy it to the clipboard"/>
             </Grid>
         </Grid>
     </Grid>

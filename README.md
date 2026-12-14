@@ -108,6 +108,86 @@ Each task result is written and flushed as that task completes, before the next 
 
 This runner sends real mouse and keyboard input and requires an interactive, unlocked desktop. Review skills before allowing execution. Unlike Studio's GUI **Play**, it also evaluates completion assertions. Use MCP `run_skill` or the runtime API when you need configurable playback options such as dry-run validation.
 
+### 4. Export literal `winapp ui` commands
+
+After recording or loading tasks, click **WinApp** beside **C#** and **Skill**. Studio saves a
+`recording.winapp.ps1` script and copies its contents to the clipboard. This export does
+not execute the recording. Review the script, then run it with PowerShell 7.3 or later
+and a `winapp` installation supporting `ui` (tested with version 0.8.0):
+
+```powershell
+pwsh -File .\recording.winapp.ps1
+# Override recorded window titles when needed (applies to every task):
+pwsh -File .\recording.winapp.ps1 -App Calculator
+```
+
+The script emits literal `winapp ui` commands for clicks, double/right clicks, hover,
+drag, invoke, wheel scrolling, and balanced keyboard keystrokes/shortcuts. It preserves
+recorded delays except keyboard pre-delays, which are capped at 1000 ms by default.
+Set `-MaxKeyboardDelayMs 0` to skip keyboard pre-delays, or increase it to preserve longer
+recorded waits. Other task delays and `-SubmitDelayMs` are unchanged.
+Task comments automatically include the leaf selector (for example,
+`# Task 3: LeftClick 'num1Button'`) or readable keyboard input such as `calculator[Enter]`.
+Letters reflect recorded Caps Lock/Shift; shortcuts and non-text keys use bracketed names.
+This is a key-based preview, not reconstructed layout/IME text; layout-dependent OEM keys
+remain named keys. The executable commands retain the original virtual keys.
+Comments respect selector omissions and keep multiline labels on a single comment line.
+Clicks and hover use element selectors directly, never `--at` or
+bounding-rectangle calculations, and act at the element center rather than the recorded
+pointer offset. Mouse targets prefer AutomationId, then name, with control type, class, and
+the nearest identifiable ancestor as filters. Ancestors are resolved by their retained
+name, AutomationId, type, and class to a unique live selector before use as `--root`;
+raw labels such as `Shortcuts` are not passed as roots. Ambiguous or truncated root
+searches are narrowed within a broader recorded ancestor when available. Live selector
+resolution requires `isOffscreen: false`, so hidden browser-tab trees do not compete
+with the visible target. Search failures include the app, ancestor, and native JSON
+diagnostic output instead of only an exit code. Missing or
+still-ambiguous roots stop playback rather than selecting the first match.
+Shell desktop icons instead prefer the
+recorded name because their indexed AutomationIds can change with icon ordering. Their
+desktop root filter is omitted because winapp can match multiple elements for `1` or
+`Desktop`; leaf ambiguity still fails rather than choosing an arbitrary icon. Keep names
+enabled for stable desktop icon targeting. The selector-omission checkboxes also
+apply to this export; recorded window titles remain available for app targeting.
+Taskbar tasks resolve the current Explorer window handle by the recorded shell window
+class and use `-w`, because the UIA name `Taskbar` is not a window title. They omit
+version-dependent ancestor root filters. Window discovery requires exactly one matching
+taskbar and stops on missing or ambiguous windows; `-App` still overrides targeting.
+Drags still read live element bounds and calculate coordinates because recordings
+contain a displacement, not a destination element selector.
+Targets without an exact AutomationId/name can retain recorded `contains:` or
+`starts-with:` names, or use class/type filters for unnamed elements. Class-only targets
+are searched with their recorded control type and nearest identifiable ancestor when
+available; type-only targets require an identifiable ancestor. Selector-omission settings
+also apply to these fallback fields. The script searches the current UI, applies the
+recorded AutomationId/name/class matching rules, and requires exactly one result with a usable winapp
+selector. Missing, ambiguous, or truncated searches stop playback; no coordinate
+click fallback is used. Recorded `contains:` window titles use winapp's app-title
+substring matching; `starts-with:` window titles require an explicit `-App` override.
+
+Keep the intended app in the foreground on an interactive, unlocked desktop; winapp
+can refuse input to background windows. Keyboard tasks use the foreground window
+unless `-App` is supplied; recordings starting with keyboard input require `-App`.
+When a keyboard task ends in an unmodified Enter, export sends any
+preceding keys first, waits, then sends `enter` separately so asynchronous input/search
+processing has time to settle. This adds a default 1000 ms submit delay, not recorded
+intra-task timing. Set `-SubmitDelayMs 0` to remove the delay, or increase it for slow
+search results. A delay does not guarantee application readiness. Standalone Enter also
+uses this submit delay; modified Enter and non-final Enter keep their original sequence.
+Recorded lock-key states are applied before and after keyboard input. System shortcuts
+are not opted into automatically; pass `-AllowSystemKeys` only after reviewing them.
+Keyboard layout must match the recording, and left/right modifier distinctions are
+not retained by winapp's chord syntax.
+
+Full node-path positions and arbitrary ancestor chains have no equivalent in winapp;
+ambiguous or missing selectors fail instead of selecting an arbitrary match. Unsupported
+actions, targets without a usable AutomationId/name, malformed/unbalanced or overlapping held keys, and
+wheel deltas that are not whole 120-unit notches prevent export with an error. Wheel
+scrolling targets the element center rather than the recorded pointer offset and does
+not preserve the native wheel-event subdivision. Every CLI failure stops the script.
+This export does not include skill completion assertions; retain the Skill workflow
+when those checks or full node-path playback are required.
+
 ## Calculator expression chat sample
 
 See [`Samples\Calculator`](Samples/Calculator/README.md) for a console host that uses a
@@ -196,7 +276,7 @@ including when using a customized NuGet cache.
 To create an app without cloning the repository or building C++ projects:
 
 ```powershell
-dotnet new install UiAutomation.Windows::0.1.0
+dotnet new install UiAutomation.Windows::0.1.2
 dotnet new winui-automation -n MyAutomationApp
 Set-Location .\MyAutomationApp
 dotnet restore
@@ -208,7 +288,7 @@ Click Studio's **C#** button after recording. Replace the starter's entire
 run `dotnet run -c Release`. The starter supplies the adapter and STA entry point
 and initially sends no input. The generated app requires the .NET 10 SDK to build
 and the .NET 10 desktop runtime to run. For local, unpublished packages, see the
-[package README](WinUiAuto.Windows/README.md#create-an-automation-app-from-the-same-package).
+[package README](WinUiAuto.Windows/README.md#create-an-automation-app-from-the-recorded-c-method).
 
 Build the native libraries first, then publish Studio from a Visual Studio
 Developer PowerShell and create the NuGet package:

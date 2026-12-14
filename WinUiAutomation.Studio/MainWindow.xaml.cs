@@ -119,6 +119,7 @@ namespace WinUiAutomation.Studio
             btnSkillJson.IsEnabled = enabled;
             btnDelete.IsEnabled = enabled;
             btnGenerateCode.IsEnabled = enabled;
+            btnGenerateWinApp.IsEnabled = enabled;
             treeUiPath.IsEnabled = enabled;
             comboBoxRecordedUi.IsEnabled = enabled;
             rtbNodePath.IsEnabled = enabled;
@@ -752,6 +753,42 @@ namespace WinUiAutomation.Studio
         private void btnGenerateCsCode_Click(object sender, RoutedEventArgs e)
         {
             GenerateCSCode(sender, e);
+        }
+
+        private void btnGenerateWinApp_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                string script;
+                lock (RecordedUiTask.s_lockRecordedUi)
+                {
+                    script = WinAppCodeGenerator.Generate(RecordedUiTask.s_listRecordedUi,
+                        checkboxRemoveName.IsChecked == true,
+                        checkboxRemoveClassName.IsChecked == true,
+                        checkboxRemoveAutoId.IsChecked == true);
+                }
+
+                var dialog = new SaveFileDialog
+                {
+                    Filter = "PowerShell script (*.ps1)|*.ps1",
+                    DefaultExt = "ps1",
+                    AddExtension = true,
+                    FileName = "recording.winapp.ps1"
+                };
+                if (dialog.ShowDialog(this) != true)
+                    return;
+
+                System.IO.File.WriteAllText(dialog.FileName, script, new UTF8Encoding(false));
+                Clipboard.SetText(script);
+                MessageBox.Show(this, "WinApp script saved and copied to the clipboard. Review it before running; it sends real desktop input.",
+                    "WinApp export", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or FormatException or
+                NotSupportedException or System.Text.Json.JsonException or System.IO.IOException or
+                UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException)
+            {
+                MessageBox.Show(this, exception.Message, "Unable to export WinApp commands", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         internal static string IndentCodeBlock(string code, string indent)
