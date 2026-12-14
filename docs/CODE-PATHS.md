@@ -55,6 +55,8 @@ MouseKeyboardHook keyboard callback
 
 The node path is therefore captured by the native UI Automation layer, while the Studio model and tree are built after the input event is converted into a `RecordedUiTask`.
 
+Top-down capture terminates only when UI Automation confirms element identity; identical wrapper/child bounds do not identify the target. `CaptureUiPath` requires both the path buffer and bounds output pointer. Captured AutomationIds retain their full value; long names and class names still use `contains:` prefixes. WinApp export also resolves AutomationId patterns in older recordings, together with any retained name/class constraints, and rejects ambiguous or truncated searches.
+
 ## 2. Playback of recorded node paths from WinUiAutomation.Studio
 
 ```text

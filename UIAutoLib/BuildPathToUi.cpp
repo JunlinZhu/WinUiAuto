@@ -12,7 +12,7 @@ namespace {
     // deep trees) cannot cause an endless loop or a stack overflow.
     constexpr int kMaxTreeDepth = 256;
 
-    // Values longer than this are truncated and emitted as "contains:<prefix>".
+    // Names and class names longer than this are emitted as "contains:<prefix>".
     constexpr size_t kMaxMatchLength = 100;
 
     // Works on the RAW (unescaped) text. Truncating after JSON-escaping could cut
@@ -163,7 +163,7 @@ std::wstring BuildPathToUi::GetElementJsonSegment(IUIAutomationElement9* pElemen
     ss << L"\"controlType\":\"" << EncodeJsonValue(programmaticName) << L"\"";
     ss << L",\"position\":" << position;
 
-    if (!autoId.empty())              ss << L",\"automationId\":\"" << EncodeJsonValue(TruncateAndPrependContains(autoId)) << L"\"";
+    if (!autoId.empty())              ss << L",\"automationId\":\"" << EncodeJsonValue(autoId) << L"\"";
     if (!className.empty())           ss << L",\"className\":\"" << EncodeJsonValue(TruncateAndPrependContains(className)) << L"\"";
     if (!name.empty())                ss << L",\"name\":\"" << EncodeJsonValue(TruncateAndPrependContains(name)) << L"\"";
     if (!fullDescription.empty())     ss << L",\"fullDescription\":\"" << EncodeJsonValue(fullDescription) << L"\"";
@@ -259,16 +259,6 @@ HRESULT BuildPathToUi::FindTargetElement(IUIAutomationElement* pParent, IUIAutom
     }
 
     if (depth >= kMaxTreeDepth) return E_FAIL;
-
-    RECT rectParent{};
-    pParent->get_CurrentBoundingRectangle(&rectParent);
-    if (rectParent.left == rectTarget.left &&
-        rectParent.top == rectTarget.top &&
-        rectParent.right == rectTarget.right &&
-        rectParent.bottom == rectTarget.bottom)
-    {
-        return S_OK;
-    }
 
     ComPtr<IUIAutomationElement> pChild;
     HRESULT hr = m_pRawWalker->GetFirstChildElement(pParent, &pChild);

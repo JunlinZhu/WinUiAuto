@@ -8,11 +8,12 @@
     <UseWindowsForms>true</UseWindowsForms>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <PackageId>UiAutomation.Windows</PackageId>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <Authors>UiAutomation contributors</Authors>
     <Description>Record, locate, inspect, and automate Windows UI elements using reusable UI node paths. Includes the self-contained x64 Studio recorder and skill runner and a dotnet new app template.</Description>
     <PackageTags>windows;ui-automation;uiautomation;testing;powershell</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>WinUiAuto.png</PackageIcon>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <RepositoryType>git</RepositoryType>
     <RepositoryUrl>https://github.com/JunlinZhu/WinUiAuto</RepositoryUrl>
@@ -33,6 +34,7 @@
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Update="WinUiAuto.png" Pack="true" PackagePath="\" />
     <None Include="..\LICENSE" Pack="true" PackagePath="LICENSE" />
     <None Include="$(NativeX64PackagePath)"
           Pack="true"
