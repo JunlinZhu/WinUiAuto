@@ -13,6 +13,7 @@ internal static class Program
     {
         UiLocateResult Locate(string nodePath, UiLocateOptions? options = null);
         void PerformMouseAction(UiAction action, UiRectangle bounds, int offsetX, int offsetY, int deltaX, int deltaY);
+        void PerformDrag(UiRectangle bounds, int offsetX, int offsetY, UiDragGesture gesture);
         void SendKeyboardInput(string text, bool capsLock, bool numLock, bool scrollLock);
     }
 
@@ -25,6 +26,8 @@ internal static class Program
         public UiLocateResult Locate(string nodePath, UiLocateOptions? options = null) => automation.Locate(nodePath, options);
         public void PerformMouseAction(UiAction action, UiRectangle bounds, int offsetX, int offsetY, int deltaX, int deltaY) =>
             automation.PerformMouseAction(action, bounds, offsetX, offsetY, deltaX, deltaY);
+        public void PerformDrag(UiRectangle bounds, int offsetX, int offsetY, UiDragGesture gesture) =>
+            automation.PerformDrag(bounds, offsetX, offsetY, gesture);
         public void SendKeyboardInput(string text, bool capsLock, bool numLock, bool scrollLock) =>
             automation.SendKeyboardInput(text, capsLock, numLock, scrollLock);
     }

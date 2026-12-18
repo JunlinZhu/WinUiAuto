@@ -20,14 +20,17 @@ runtimes just to record.
 2. Click **Record** to start recording.
 3. Move the mouse cursor over the target element and wait for its bounding
    rectangle to turn green.
-4. Left-click, right-click, or double-click the element, or enter keyboard input.
+4. Left-click, right-click, or double-click the element, drag with the left button,
+   or enter keyboard input.
 5. Repeat steps 3-4 for the remaining actions.
 6. Click **Stop Recording** to finish.
 7. Choose what to do with the recorded UI tasks:
    - **Play**: replay the tasks.
    - **Skill**: save the tasks as a `.winui-skill.json` file. To load a saved skill,
 	 use **Clear**, then **Skill** when the Node Path field is empty.
-   - **C#**: copy a generated automation method to the clipboard.
+	  - **C#**: save a complete C# project in a new or empty folder and open its
+	 `.csproj` in the Windows-associated IDE. The generated method is also copied
+	 to the clipboard. Opening the project does not run the automation.
 
 Before clicking **C#**, optionally check **Name**, **Class**, or **AutoID** under
 **Selector fields to omit** to set those fields to empty strings in every
@@ -36,9 +39,24 @@ generated node path. Unchecked fields and the original recording are preserved.
 **Playback and generated code send real mouse and keyboard input.** Review the
 tasks before running them, and do not interact with the desktop during playback.
 
+Drags retain movement timestamps and the full mouse-down-to-mouse-up duration.
+Holding the pointer at a browser's bottom edge while selecting text is therefore
+replayed with the button still pressed, allowing edge auto-scrolling. Skill JSON
+(schema version 3) and generated C# preserve this timeline. Old recordings retain
+legacy drag behavior; re-record them to capture missing hold time. WinApp script
+export rejects timed drags rather than silently dropping their timing; use **Play**,
+**Skill**, or **C#** instead.
+
 ## Create an automation app from the recorded C# method
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+Studio's **C#** export creates `Program.cs` with the recorded method, STA entry
+point, interface, and adapter, plus an x64 Windows project referencing the same
+`UiAutomation.Windows` version as Studio. Restore the package and review the code
+before running. For an unpublished/local package, use its folder as a restore
+source as shown below. Existing project or `Program.cs` files are not overwritten.
+
+Alternatively, use the supplied starter template and paste the copied method:
 The package includes an x64 app template; no repository checkout or C++ build is
 required. Commands below use PowerShell. Replace `C:\Downloads` and `0.1.1` with
 your package folder and version.
@@ -67,7 +85,8 @@ your package folder and version.
 
    If using the published NuGet.org package, `dotnet restore` is sufficient.
 
-4. In Studio, click **C#** again if needed. In the new app's `Program.cs`, replace
+4. In Studio, click **C#** and export to a separate folder if needed to copy the
+   method. In the template app's `Program.cs`, replace
    the **entire** placeholder `RunGeneratedAutomation` method with the copied
    method. Keep the supplied STA entry point, `IGeneratedAutomation` interface,
    and adapter. You can add custom logic around the generated method.

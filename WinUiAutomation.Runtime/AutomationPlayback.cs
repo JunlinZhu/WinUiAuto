@@ -39,6 +39,11 @@ public sealed class AutomationPlayback
         ArgumentNullException.ThrowIfNull(tasks);
         options ??= new PlaybackOptions();
         Validate(options);
+        foreach (AutomationTask task in tasks)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+            task.ValidateDragGesture();
+        }
 
         var results = new List<PlaybackTaskResult>(tasks.Count);
         void AddResult(PlaybackTaskResult result)
@@ -146,9 +151,24 @@ public sealed class AutomationPlayback
 
             if (!options.DryRun)
             {
-                automation.PerformMouseAction(task.ToUiAction(), lastBounds, task.OffsetX, task.OffsetY, task.DeltaX, task.DeltaY);
+                if (task.Action == AutomationTaskAction.Drag && task.DragGesture is not null)
+                {
+                    try
+                    {
+                        automation.PerformDrag(lastBounds, task.OffsetX, task.OffsetY, task.DragGesture, cancellationToken);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, located.UsedParentFallback, located.Attempts));
+                        return new PlaybackResult(results.AsReadOnly(), true);
+                    }
+                }
+                else
+                    automation.PerformMouseAction(task.ToUiAction(), lastBounds, task.OffsetX, task.OffsetY, task.DeltaX, task.DeltaY);
             }
             AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Succeeded, lastBounds, located.UsedParentFallback, located.Attempts) { InputSent = !options.DryRun });
+            if (task.DragGesture is not null)
+                previousTaskTimer.Restart();
             if (!Wait(options.PostActionDelay, cancellationToken))
             {
                 return new PlaybackResult(results.AsReadOnly(), true);

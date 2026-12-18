@@ -55,6 +55,13 @@ MouseKeyboardHook keyboard callback
 
 The node path is therefore captured by the native UI Automation layer, while the Studio model and tree are built after the input event is converted into a `RecordedUiTask`.
 
+Left-button drags freeze the node path, bounds, and start position at press time.
+`MouseMove` records relative positions with monotonic elapsed milliseconds;
+`LeftMouseUp` stores these samples and the full press-to-release duration in
+`RecordedUiTask.DragGesture`. Repeated stationary positions need no extra samples:
+the duration preserves the hold after the final movement. `AddRecordedUi` uses
+the press timestamp for the preceding gap and completion time for the next gap.
+
 Top-down capture terminates only when UI Automation confirms element identity; identical wrapper/child bounds do not identify the target. `CaptureUiPath` requires both the path buffer and bounds output pointer. Captured AutomationIds retain their full value; long names and class names still use `contains:` prefixes. WinApp export also resolves AutomationId patterns in older recordings, together with any retained name/class constraints, and rejects ambiguous or truncated searches.
 
 ## 2. Playback of recorded node paths from WinUiAutomation.Studio
@@ -90,14 +97,24 @@ MainWindow.btnVerify_Click (Play)
 
 Cancellation calls `AutomationPlayback`'s registered `AbortLocate`, which reaches `WinUiAutomation.AbortLocate` and the native `AbortLocateUiByPath` entry point.
 
+Timed drags take `IAutomationDriver.PerformDrag -> WinUiAutomation.PerformDrag ->
+UiAutoLib.dll!DragTask -> UiPlayer::DragTimed`. Native replay holds the left button
+through the recorded sample times and final dwell, polling cancellation and
+releasing the button on completion, cancellation, or input failure. Legacy drags
+without a gesture continue through `MouseTask`. Playback starts the next task's
+gap after a timed drag finishes rather than deducting the gesture's duration.
+
+When normal path resolution and descendant lookup cannot find the leaf, native `FindUiByPath::FindElement` returns the resolved immediate parent with `S_OK` if the recorded parent and leaf have identical, nonempty `x`, `y`, `w`, and `h` rectangles. The returned rectangle and element state describe the live parent; highlighting uses the fallback color. Missing geometry, unequal rectangles, unresolved intermediate nodes, and cancellation do not use this fallback.
+
 ## 3. Generate UI automation C# code and run the generated code
 
-Studio generates a standalone C# method containing node paths, locate calls, recorded delays, action calls, and failure handling. The button named `btnGenerateCode` calls `GenerateCSCode`:
+Studio generates a complete NuGet-backed C# console project containing node paths, locate calls, recorded delays, action calls, and failure handling. The button named `btnGenerateCode` calls `GenerateCSCode`:
 
 ```text
-MainWindow.btnGenerateCode_Click
+MainWindow.btnGenerateCsCode_Click
 	-> MainWindow.GenerateCSCode
 	 -> stop recording if necessary
+	 -> CSharpProjectExporter.GenerateMethod
 	 -> for each RecordedUiTask
 		-> RecordedUiTask.CreateCSCode
 		   -> emit description and recorded Thread.Sleep
@@ -105,10 +122,16 @@ MainWindow.btnGenerateCode_Click
 		   -> emit automation.Locate
 		   -> emit Found branch and automation.PerformMouseAction
 		   -> emit failure branch and return
+	 -> choose a .csproj destination in a new or empty folder
+	 -> CSharpProjectExporter.WriteProject
+		-> embed the recorded method in the NuGet app template's Program.cs
+		-> reference the loaded UiAutomation.Windows package version
+		-> save Program.cs and .csproj without overwriting existing files
 	 -> Clipboard.SetText(generated C# method)
+	 -> Process.Start(.csproj, UseShellExecute = true)
 ```
 
-The generated method is pasted into a console application's `Program` class and called from `Main`. The repository includes `templates\\WinUiAutomation.GeneratedApp` for this purpose. The runtime call stack of the pasted code is:
+The generated method is inserted into a console application's `Program` class and called from its STA `Main` through `WinUiAutomationAdapter`. Studio embeds the shared `templates\\WinUiAutomation.GeneratedApp.NuGet` source and project templates so export works from a published installation without a repository checkout. The project opens in the Windows-associated application; it is not automatically executed. The runtime call stack when the user runs the generated code is:
 
 ```text
 generated C# method
@@ -124,7 +147,11 @@ generated C# method
 	 -> else write failure and return
 ```
 
-Keyboard tasks emit `automation.SendKeyboardInput`; the native path is `WinUiAutomation.SendKeyboardInput -> UiAutoLib.dll!KeyboardTask`. The generated source is copied to the clipboard rather than compiled or launched by Studio.
+Keyboard tasks emit `automation.SendKeyboardInput`; the native path is `WinUiAutomation.SendKeyboardInput -> UiAutoLib.dll!KeyboardTask`. Studio also copies the generated method to the clipboard for use in existing apps. Export, clipboard, and project-opening failures are shown in an error dialog.
+
+Timed drags emit `automation.PerformDrag` with `UiDragGesture` points and duration;
+both generated-app adapters forward this API. WinApp export explicitly rejects
+timed drags because its fixed-duration command would discard the recorded timeline.
 
 ## 4. Generate SKILL and MCP
 
@@ -142,6 +169,11 @@ recorded Studio tasks
 ```
 
 `AutomationSkillJson` is the durable interchange format. It declares `format`, `schemaVersion`, `tasks`, optional metadata, and optional completion assertions.
+
+Schema version 3 adds optional `dragGesture` points and duration to drag tasks;
+Studio save/load and runtime conversion preserve them. Versions 1 and 2 remain
+readable without gestures. Old start/end-only recordings must be re-recorded to
+capture missing holds.
 
 ### MCP server startup and tool dispatch
 

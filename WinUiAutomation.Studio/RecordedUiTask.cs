@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using WinUiAutomation.Runtime;
+using UiAutomation.Windows;
 
 namespace WinUiAutomation.Studio
 {
@@ -32,6 +33,7 @@ namespace WinUiAutomation.Studio
         private List<UiTreeNode> _pathNodes;
 
         public int RecordedGapMs { get; set; }
+        public UiDragGesture DragGesture { get; set; }
 
         internal AutomationTask ToAutomationTask(bool removeName, bool removeClassName = false, bool removeAutoId = false)
         {
@@ -62,6 +64,7 @@ namespace WinUiAutomation.Studio
                 OffsetY = TopLocal,
                 DeltaX = DeltaX,
                 DeltaY = DeltaY,
+                DragGesture = DragGesture,
                 DelayBefore = TimeSpan.FromMilliseconds(RecordedGapMs)
             };
         }
@@ -398,6 +401,7 @@ namespace WinUiAutomation.Studio
                 TopLocal = task.OffsetY,
                 DeltaX = task.DeltaX,
                 DeltaY = task.DeltaY,
+                DragGesture = task.DragGesture,
                 RecordedGapMs = checked((int)task.DelayBefore.TotalMilliseconds)
             };
         }
@@ -686,7 +690,21 @@ namespace WinUiAutomation.Studio
             sb.AppendLine($"UiLocateResult {locateVariable} = automation.Locate({jsonVariable}, new UiLocateOptions {{ Flash = true }});");
             sb.AppendLine($"if ({locateVariable}.Found)");
             sb.AppendLine("{");
-            sb.AppendLine($"    automation.PerformMouseAction(UiAction.{actionName}, {locateVariable}.Bounds, {this.LeftLocal}, {this.TopLocal}, {this.DeltaX}, {this.DeltaY});");
+            if (UiTaskName == EnumUiTaskName.Drag && DragGesture != null)
+            {
+                DragGesture.Validate();
+                sb.AppendLine($"    automation.PerformDrag({locateVariable}.Bounds, {LeftLocal}, {TopLocal}, new UiDragGesture");
+                sb.AppendLine("    {");
+                sb.AppendLine($"        DurationMilliseconds = {DragGesture.DurationMilliseconds},");
+                sb.AppendLine("        Points = new UiDragPoint[]");
+                sb.AppendLine("        {");
+                foreach (var point in DragGesture.Points)
+                    sb.AppendLine($"            new({point.DeltaX}, {point.DeltaY}, {point.ElapsedMilliseconds}),");
+                sb.AppendLine("        }");
+                sb.AppendLine("    });");
+            }
+            else
+                sb.AppendLine($"    automation.PerformMouseAction(UiAction.{actionName}, {locateVariable}.Bounds, {this.LeftLocal}, {this.TopLocal}, {this.DeltaX}, {this.DeltaY});");
             sb.AppendLine($"    Console.WriteLine({locateVariable}.RawState);");
             sb.AppendLine("}");
             sb.AppendLine("else");
@@ -768,6 +786,8 @@ namespace WinUiAutomation.Studio
                             if (this.UiTaskName == EnumUiTaskName.Drag || this.UiTaskName == EnumUiTaskName.MouseWheel)
                             {
                                 this._strDescription = $"{this.UiTaskName} on {Tag} \"{nodeTitle}\" at ({this.LeftLocal},{this.TopLocal}), ({this.DeltaX},{this.DeltaY})";
+                                if (this.UiTaskName == EnumUiTaskName.Drag && DragGesture != null)
+                                    this._strDescription += $", {DragGesture.DurationMilliseconds} ms (end hold {DragGesture.DurationMilliseconds - DragGesture.Points[^1].ElapsedMilliseconds} ms)";
                             }
                             else
                             {

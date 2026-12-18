@@ -1,12 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using UiAutomation.Windows;
 
 namespace WinUiAutomation.Runtime;
 
 public sealed record AutomationSkill
 {
     public const string CurrentFormat = "win-ui-automation-skill";
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public string Format { get; init; } = CurrentFormat;
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
@@ -112,6 +113,8 @@ public sealed record AutomationSkillTask
     public int OffsetY { get; init; }
     public int DeltaX { get; init; }
     public int DeltaY { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UiDragGesture? DragGesture { get; init; }
     public int DelayBeforeMilliseconds { get; init; }
 
     public AutomationTask ToAutomationTask()
@@ -129,6 +132,7 @@ public sealed record AutomationSkillTask
             OffsetY = OffsetY,
             DeltaX = DeltaX,
             DeltaY = DeltaY,
+            DragGesture = DragGesture,
             DelayBefore = TimeSpan.FromMilliseconds(DelayBeforeMilliseconds)
         };
     }
@@ -161,6 +165,7 @@ public sealed record AutomationSkillTask
             OffsetY = task.OffsetY,
             DeltaX = task.DeltaX,
             DeltaY = task.DeltaY,
+            DragGesture = task.DragGesture,
             DelayBeforeMilliseconds = delayMilliseconds
         };
         skillTask.Validate();
@@ -170,6 +175,7 @@ public sealed record AutomationSkillTask
     private void Validate()
     {
         ArgumentOutOfRangeException.ThrowIfNegative(DelayBeforeMilliseconds);
+        new AutomationTask { Action = Action, DeltaX = DeltaX, DeltaY = DeltaY, DragGesture = DragGesture }.ValidateDragGesture();
         if (!Enum.IsDefined(Action))
         {
             throw new JsonException($"Unsupported task action '{Action}'.");
@@ -250,6 +256,8 @@ public static class AutomationSkillJson
         foreach (AutomationSkillTask task in skill.Tasks)
         {
             ArgumentNullException.ThrowIfNull(task);
+            if (skill.SchemaVersion < 3 && task.DragGesture is not null)
+                throw new JsonException("Timed drag gestures require skill schema version 3.");
             _ = task.ToAutomationTask();
         }
 

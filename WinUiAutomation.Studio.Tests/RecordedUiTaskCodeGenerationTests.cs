@@ -1,4 +1,5 @@
 using System.Text.Json;
+using UiAutomation.Windows;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using WinUiAutomation.Studio;
 
@@ -7,6 +8,45 @@ namespace WinUiAutomation.Studio.Tests;
 [TestClass]
 public sealed class RecordedUiTaskCodeGenerationTests
 {
+    [TestMethod]
+    public void TimedDragEmitsSamplesAndReleaseDurationInCompleteProgram()
+    {
+        RecordedUiTask task = CreateMouseTask(EnumUiTaskName.Drag);
+        task.LeftLocal = 4;
+        task.TopLocal = 5;
+        task.DeltaX = 20;
+        task.DeltaY = 460;
+        task.DragGesture = new UiDragGesture
+        {
+            DurationMilliseconds = 2300,
+            Points = new[] { new UiDragPoint(10, 80, 100), new UiDragPoint(20, 460, 300) }
+        };
+
+        string program = CSharpProjectExporter.GenerateProgram(CSharpProjectExporter.GenerateMethod(new[] { task }));
+
+        StringAssert.Contains(program, "automation.PerformDrag(located0.Bounds, 4, 5, new UiDragGesture");
+        StringAssert.Contains(program, "DurationMilliseconds = 2300,");
+        StringAssert.Contains(program, "new(10, 80, 100),");
+        StringAssert.Contains(program, "new(20, 460, 300),");
+        StringAssert.Contains(program, "void PerformDrag(UiRectangle bounds, int offsetX, int offsetY, UiDragGesture gesture);");
+        StringAssert.Contains(program, "automation.PerformDrag(bounds, offsetX, offsetY, gesture);");
+        Assert.IsFalse(program.Contains("PerformMouseAction(UiAction.Drag", StringComparison.Ordinal));
+        StringAssert.Contains(task.Description, "end hold 2000 ms");
+    }
+
+    [TestMethod]
+    public void WinAppRejectsTimedDragInsteadOfDiscardingItsHold()
+    {
+        RecordedUiTask task = CreateMouseTask(EnumUiTaskName.Drag);
+        task.DragGesture = new UiDragGesture { DurationMilliseconds = 2000, Points = new[] { new UiDragPoint(10, 20, 100) } };
+
+        NotSupportedException error = Assert.ThrowsExactly<NotSupportedException>(() => WinAppCodeGenerator.Generate(new[] { task }));
+
+        StringAssert.Contains(error.Message, "cannot preserve a timed drag");
+        task.DragGesture = null;
+        StringAssert.Contains(WinAppCodeGenerator.Generate(new[] { task }), "winapp ui drag");
+    }
+
     [TestMethod]
     public void MouseTaskEmitsLocateActionFailureAndRecordedDelay()
     {
@@ -100,6 +140,18 @@ public sealed class RecordedUiTaskCodeGenerationTests
 
         Assert.AreEqual(originalJson, task.GetJson());
         Assert.AreEqual(originalCode, task.CreateCSCode(0, 0));
+    }
+
+    [TestMethod]
+    public void PowerShellArgumentsEscapeSmartQuoteDelimiters()
+    {
+        string value = "(15) " + (char)0x2018 + "She" + (char)0x2019 + "s part of the problem" + (char)0x2019 + ": Michelle Obama";
+
+        string expression = WinAppCodeGenerator.Quote(value);
+
+        Assert.AreEqual("('(15) ' + [char]0x2018 + 'She' + [char]0x2019 + 's part of the problem' + [char]0x2019 + ': Michelle Obama')", expression);
+        Assert.AreEqual("'Bob''s Save'", WinAppCodeGenerator.Quote("Bob's Save"));
+        Assert.ThrowsExactly<NotSupportedException>(() => WinAppCodeGenerator.Quote("bad" + (char)0 + "argument"));
     }
 
     [TestMethod]

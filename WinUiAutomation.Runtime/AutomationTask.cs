@@ -32,7 +32,19 @@ public sealed record AutomationTask
     public int OffsetY { get; init; }
     public int DeltaX { get; init; }
     public int DeltaY { get; init; }
+    public UiDragGesture? DragGesture { get; init; }
     public TimeSpan DelayBefore { get; init; }
+
+    internal void ValidateDragGesture()
+    {
+        if (DragGesture is null) return;
+        if (Action != AutomationTaskAction.Drag)
+            throw new ArgumentException("Only drag tasks may contain a timed drag gesture.", nameof(DragGesture));
+        DragGesture.Validate();
+        UiDragPoint last = DragGesture.Points[^1];
+        if (last.DeltaX != DeltaX || last.DeltaY != DeltaY)
+            throw new ArgumentException("The final drag point must match the task displacement.", nameof(DragGesture));
+    }
 
     internal UiAction ToUiAction() => Action switch
     {

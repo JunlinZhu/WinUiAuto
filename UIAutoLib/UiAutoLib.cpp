@@ -80,6 +80,17 @@ UIAUTOLIB_CAPI HHOOK WINAPI SetWindowsHookExNative(HookProc userProc, UINT hookI
     }
 }
 
+UIAUTOLIB_CAPI HRESULT WINAPI DragTask(RECT rect, int offsetX, int offsetY,
+    const UiDragPoint* points, int count, int durationMilliseconds)
+{
+    return UiPlayer::DragTimed(rect, offsetX, offsetY, points, count, durationMilliseconds);
+}
+
+UIAUTOLIB_CAPI void WINAPI ResetAbortLocateUiByPath()
+{
+    g_abortLocateUiByPath.store(false, std::memory_order_release);
+}
+
 UIAUTOLIB_CAPI void WINAPI MouseTask(_In_ LPWSTR plTaskName, _In_  RECT rect, _In_ long offsetX, _In_ long offsetY, _In_ long deltaX, _In_ long deltaY)
 {
     if (plTaskName == nullptr)

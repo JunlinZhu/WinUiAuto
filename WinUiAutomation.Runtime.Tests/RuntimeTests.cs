@@ -8,6 +8,149 @@ namespace WinUiAutomation.Runtime.Tests;
 [TestClass]
 public sealed class RuntimeTests
 {
+    private static UiDragGesture TimedGesture() => new()
+    {
+        DurationMilliseconds = 2300,
+        Points = new[] { new UiDragPoint(10, 80, 100), new UiDragPoint(20, 460, 300) }
+    };
+
+    private static AutomationTask TimedTask() => new()
+    {
+        Action = AutomationTaskAction.Drag, NodePath = "[]", OffsetX = 4, OffsetY = 5,
+        DeltaX = 20, DeltaY = 460, DragGesture = TimedGesture()
+    };
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void TimedDragPlaybackPreservesTimelineAndDryRunSkipsInput(bool dryRun)
+    {
+        AutomationTask task = TimedTask();
+        var driver = new FakeDriver();
+        PlaybackResult result = new AutomationPlayback(driver).Play(new[] { task }, ImmediatePlaybackOptions() with { DryRun = dryRun });
+
+        Assert.AreEqual(PlaybackTaskStatus.Succeeded, result.Tasks.Single().Status);
+        Assert.AreEqual(!dryRun, result.Tasks.Single().InputSent);
+        Assert.AreEqual(0, driver.MouseActions);
+        Assert.AreEqual(dryRun ? 0 : 1, driver.DragActions);
+        if (!dryRun)
+        {
+            Assert.AreSame(task.DragGesture, driver.LastGesture);
+            Assert.AreEqual(new UiRectangle(1, 2, 20, 30), driver.DragBounds);
+            Assert.AreEqual((4, 5), driver.DragOffset);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void GapAfterTimedDragIsNotConsumedByItsHeldDuration(bool nextIsTimed)
+    {
+        var afterDrag = new System.Diagnostics.Stopwatch();
+        var driver = new FakeDriver
+        {
+            OnDrag = () =>
+            {
+                if (!afterDrag.IsRunning)
+                {
+                    Thread.Sleep(250);
+                    afterDrag.Start();
+                }
+            },
+            OnLocate = () =>
+            {
+                if (afterDrag.IsRunning)
+                    Assert.IsTrue(afterDrag.ElapsedMilliseconds >= 130, "The following press must retain its recorded gap.");
+            }
+        };
+        AutomationTask next = TimedTask() with
+        {
+            DragGesture = nextIsTimed ? TimedGesture() : null,
+            DelayBefore = TimeSpan.FromMilliseconds(150)
+        };
+
+        PlaybackResult result = new AutomationPlayback(driver).Play(new[] { TimedTask(), next }, ImmediatePlaybackOptions());
+
+        Assert.AreEqual(2, result.Tasks.Count);
+        Assert.IsTrue(result.Tasks.All(task => task.Status == PlaybackTaskStatus.Succeeded));
+    }
+
+    [TestMethod]
+    public void LegacyDragStillUsesExistingMouseAction()
+    {
+        var driver = new FakeDriver();
+        new AutomationPlayback(driver).Play(new[] { TimedTask() with { DragGesture = null } }, ImmediatePlaybackOptions());
+        Assert.AreEqual(1, driver.MouseActions);
+        Assert.AreEqual(0, driver.DragActions);
+    }
+
+    [TestMethod]
+    public void CancelingDuringTimedDragReportsCanceledAndStopsSequence()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var driver = new FakeDriver { OnDrag = cancellation.Cancel };
+        PlaybackResult result = new AutomationPlayback(driver).Play(new[] { TimedTask(), TimedTask() },
+            ImmediatePlaybackOptions(), cancellationToken: cancellation.Token);
+        Assert.IsTrue(result.WasCanceled);
+        Assert.AreEqual(PlaybackTaskStatus.Canceled, result.Tasks.Single().Status);
+        Assert.IsFalse(result.Tasks.Single().InputSent);
+        Assert.AreEqual(1, driver.DragActions);
+    }
+
+    [TestMethod]
+    public void DirectPlaybackValidatesTimedGesturesEvenInDryRun()
+    {
+        var playback = new AutomationPlayback(new FakeDriver());
+        var options = ImmediatePlaybackOptions() with { DryRun = true };
+        ExceptionAssert.Throws<ArgumentException>(() => playback.Play(new[] { TimedTask() with { Action = AutomationTaskAction.LeftClick } }, options));
+        ExceptionAssert.Throws<ArgumentException>(() => playback.Play(new[] { TimedTask() with { DeltaX = 0 } }, options));
+        ExceptionAssert.Throws<ArgumentException>(() => playback.Play(new[] { TimedTask() with
+        {
+            DragGesture = new UiDragGesture { DurationMilliseconds = 10, Points = new[] { new UiDragPoint(20, 460, 20) } }
+        } }, options));
+    }
+
+    [TestMethod]
+    public void SkillVersionThreeRoundTripsTheCompleteTimedDrag()
+    {
+        AutomationSkill skill = AutomationSkill.FromSequence(new AutomationSequence { Tasks = new[] { TimedTask() } });
+        string json = AutomationSkillJson.Serialize(skill);
+        AutomationTask loaded = AutomationSkillJson.Deserialize(json).ToSequence().Tasks.Single();
+        Assert.AreEqual(3, skill.SchemaVersion);
+        StringAssert.Contains(json, "\"dragGesture\"");
+        Assert.AreEqual(2300, loaded.DragGesture!.DurationMilliseconds);
+        CollectionAssert.AreEqual(TimedGesture().Points.ToArray(), loaded.DragGesture.Points.ToArray());
+        Assert.AreEqual((20, 460), (loaded.DeltaX, loaded.DeltaY));
+        ExceptionAssert.Throws<JsonException>(() => AutomationSkillJson.Serialize(skill with { SchemaVersion = 2 }));
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void LegacySkillVersionsRemainReadableWithoutTimedGesture(int version)
+    {
+        AutomationSkill skill = AutomationSkill.FromSequence(new AutomationSequence { Tasks = new[] { TimedTask() with { DragGesture = null } } }) with { SchemaVersion = version };
+        string json = AutomationSkillJson.Serialize(skill);
+        Assert.IsFalse(json.Contains("dragGesture", StringComparison.Ordinal));
+        Assert.IsNull(AutomationSkillJson.Deserialize(json).ToSequence().Tasks.Single().DragGesture);
+    }
+
+    [TestMethod]
+    public void GestureRejectsMissingEmptyNegativeUnorderedOrLateSamples()
+    {
+        ExceptionAssert.Throws<ArgumentNullException>(() => new UiDragGesture { Points = null! }.Validate());
+        ExceptionAssert.Throws<ArgumentException>(() => new UiDragGesture { Points = Array.Empty<UiDragPoint>() }.Validate());
+        ExceptionAssert.Throws<ArgumentOutOfRangeException>(() => (TimedGesture() with { DurationMilliseconds = -1 }).Validate());
+        ExceptionAssert.Throws<ArgumentNullException>(() => new UiDragGesture { Points = new UiDragPoint[] { null! } }.Validate());
+        foreach (UiDragPoint[] points in new[]
+        {
+            new[] { new UiDragPoint(0, 0, -1) },
+            new[] { new UiDragPoint(0, 0, 100), new UiDragPoint(0, 0, 50) },
+            new[] { new UiDragPoint(0, 0, 201) }
+        })
+            ExceptionAssert.Throws<ArgumentException>(() => new UiDragGesture { DurationMilliseconds = 200, Points = points }.Validate());
+    }
+
     [TestMethod]
     public void PlaybackRetriesLocateAndExecutesOnlyAfterResolution()
     {
@@ -223,6 +366,11 @@ public sealed class RuntimeTests
     {
         private readonly Queue<UiLocateResult> locateResults;
         public int MouseActions { get; private set; }
+        public int DragActions { get; private set; }
+        public UiDragGesture? LastGesture { get; private set; }
+        public UiRectangle DragBounds { get; private set; }
+        public (int, int) DragOffset { get; private set; }
+        public Action? OnDrag { get; set; }
         public Action? OnLocate { get; set; }
 
         public FakeDriver(params UiLocateResult[] locateResults) => this.locateResults = new(locateResults);
@@ -236,5 +384,14 @@ public sealed class RuntimeTests
         public void Flash(UiRectangle bounds, int red, int green, int blue, int durationMilliseconds, int inflate) { }
         public void PerformMouseAction(UiAction action, UiRectangle bounds, int offsetX, int offsetY, int deltaX, int deltaY) => MouseActions++;
         public void SendKeyboardInput(string text, bool capsLock, bool numLock, bool scrollLock) { }
+        public void PerformDrag(UiRectangle bounds, int offsetX, int offsetY, UiDragGesture gesture, CancellationToken cancellationToken = default)
+        {
+            DragActions++;
+            LastGesture = gesture;
+            DragBounds = bounds;
+            DragOffset = (offsetX, offsetY);
+            OnDrag?.Invoke();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
     }
 }

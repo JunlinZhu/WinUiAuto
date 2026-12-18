@@ -91,7 +91,7 @@ public sealed class CalculatorTests
     {
         ComposedExpression result = SkillComposer.Compose("log(1+2)", FullLibrary());
 
-        Assert.AreEqual((decimal)Math.Log10(3), result.ExpectedResult);
+        Assert.AreEqual(result.ExpectedResult, (decimal)Math.Log10(3));
         CollectionAssert.AreEqual(
             new[] { "clearButton", "logBase10Button", "num1Button", "plusButton", "num2Button", "equalButton" },
             result.Skill.Tasks.Select(Id).ToArray());
@@ -108,7 +108,7 @@ public sealed class CalculatorTests
         ComposedExpression result = SkillComposer.Compose("sqrt (567)", library);
 
         Assert.AreEqual("sqrt(567)", result.Expression);
-        Assert.AreEqual((decimal)Math.Sqrt(567), result.ExpectedResult);
+        Assert.AreEqual(result.ExpectedResult, (decimal)Math.Sqrt(567));
         CollectionAssert.AreEqual(
             new[] { "clearButton", "squareRootButton", "num5Button", "num6Button", "num7Button", "equalButton" },
             result.Skill.Tasks.Skip(4).Select(Id).ToArray());
@@ -127,7 +127,7 @@ public sealed class CalculatorTests
         ExceptionAssert.Throws<ArgumentOutOfRangeException>(() => SkillComposer.Compose("sqrt(0-1)", FullLibrary()));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("1+2*3", "7")]
     [DataRow("(1+2)*3", "9")]
     [DataRow("12/2-1", "5")]
@@ -137,14 +137,14 @@ public sealed class CalculatorTests
     {
         ComposedExpression result = SkillComposer.Compose(expression, FullLibrary());
 
-        Assert.AreEqual(decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), result.ExpectedResult);
+        Assert.AreEqual(result.ExpectedResult, decimal.Parse(expected, System.Globalization.CultureInfo.InvariantCulture));
         Assert.AreEqual(expression, result.Expression);
         Assert.AreEqual("clearButton", Id(result.Skill.Tasks[0]));
         Assert.AreEqual("equalButton", Id(result.Skill.Tasks[^1]));
         Assert.AreEqual(expression.Length + 2, result.Skill.Tasks.Count);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("1;calc.exe")]
     [DataRow("-1+2")]
     [DataRow("1++2")]
