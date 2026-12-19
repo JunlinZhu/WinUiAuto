@@ -2,6 +2,11 @@
 #include <string>
 #include <vector> // Required for std::vector in SendText
 #include "UiPlayer.h"
+#include <atomic>
+#include <algorithm>
+#include <limits>
+
+extern std::atomic_bool g_abortLocateUiByPath;
 
 static const std::string base64_chars =
 "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -201,6 +206,64 @@ void UiPlayer::Drag(RECT rect, int offsetLeft, int offsetTop, int dragX, int dra
     Sleep(10);
     SendMouseInput(MOUSEEVENTF_LEFTUP);
     Sleep(300);
+}
+
+HRESULT UiPlayer::DragTimed(RECT rect, int offsetLeft, int offsetTop,
+    const UiDragPoint* points, int count, int durationMilliseconds)
+{
+    if (!points || count <= 0 || durationMilliseconds < 0) return E_INVALIDARG;
+    const auto startX = static_cast<long long>(rect.left) + offsetLeft;
+    const auto startY = static_cast<long long>(rect.top) + offsetTop;
+    auto ValidCoordinate = [](long long coordinate) {
+        return coordinate >= (std::numeric_limits<int>::min)() &&
+            coordinate <= (std::numeric_limits<int>::max)();
+        };
+    if (!ValidCoordinate(startX) || !ValidCoordinate(startY)) return E_INVALIDARG;
+    int previousTime = 0;
+    for (int i = 0; i < count; ++i) {
+        if (points[i].ElapsedMilliseconds < previousTime || points[i].ElapsedMilliseconds > durationMilliseconds ||
+            !ValidCoordinate(startX + points[i].DeltaX) || !ValidCoordinate(startY + points[i].DeltaY))
+            return E_INVALIDARG;
+        previousTime = points[i].ElapsedMilliseconds;
+    }
+    if (g_abortLocateUiByPath.load(std::memory_order_acquire)) return E_ABORT;
+    auto Send = [](DWORD flags) -> HRESULT {
+        INPUT input{};
+        input.type = INPUT_MOUSE;
+        input.mi.dwFlags = flags;
+        if (SendInput(1, &input, sizeof(input)) == 1) return S_OK;
+        const DWORD error = GetLastError();
+        return error ? HRESULT_FROM_WIN32(error) : E_FAIL;
+        };
+    if (!SetCursorPos(static_cast<int>(startX), static_cast<int>(startY))) {
+        const DWORD error = GetLastError();
+        return error ? HRESULT_FROM_WIN32(error) : E_FAIL;
+    }
+    HRESULT hr = Send(MOUSEEVENTF_LEFTDOWN);
+    if (FAILED(hr)) return hr;
+    const ULONGLONG started = GetTickCount64();
+    auto WaitUntil = [started](int milliseconds) -> HRESULT {
+        while (true) {
+            if (g_abortLocateUiByPath.load(std::memory_order_acquire)) return E_ABORT;
+            const ULONGLONG elapsed = GetTickCount64() - started;
+            if (elapsed >= static_cast<ULONGLONG>(milliseconds)) return S_OK;
+            Sleep(static_cast<DWORD>((std::min)(static_cast<ULONGLONG>(milliseconds) - elapsed, 10ULL)));
+        }
+        };
+    for (int i = 0; i < count && SUCCEEDED(hr); ++i) {
+        hr = WaitUntil(points[i].ElapsedMilliseconds);
+        if (FAILED(hr)) break;
+        if (!SetCursorPos(static_cast<int>(startX + points[i].DeltaX), static_cast<int>(startY + points[i].DeltaY))) {
+            const DWORD error = GetLastError();
+            hr = error ? HRESULT_FROM_WIN32(error) : E_FAIL;
+            break;
+        }
+        hr = Send(MOUSEEVENTF_MOVE);
+    }
+    // The gap between the last movement and release preserves edge auto-scrolling.
+    if (SUCCEEDED(hr)) hr = WaitUntil(durationMilliseconds);
+    const HRESULT release = Send(MOUSEEVENTF_LEFTUP);
+    return FAILED(hr) ? hr : release;
 }
 
 void UiPlayer::Wheel(RECT rect, int offsetLeft, int offsetTop, int steps, int totalDelta)

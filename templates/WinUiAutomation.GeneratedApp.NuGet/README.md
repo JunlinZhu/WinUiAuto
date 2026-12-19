@@ -15,10 +15,13 @@ dotnet msbuild -t:OpenAutomationStudio
 ```
 
 1. Record and verify your UI tasks in Studio, then stop recording.
-2. Click **C#** to copy the generated method.
-3. In `Program.cs`, replace the entire placeholder `RunGeneratedAutomation`
-   method with the copied method. Keep `IGeneratedAutomation`,
-   `WinUiAutomationAdapter`, and the STA entry point.
+2. Click **C#** and save a project in a new or empty folder. Studio writes a
+   complete `Program.cs` and a `.csproj` referencing `UiAutomation.Windows`,
+   then opens the project using its Windows file association. It does not run
+   the recording or overwrite existing project/source files.
+3. To update this template instead, use the method also copied to the clipboard:
+   replace the entire placeholder `RunGeneratedAutomation` in `Program.cs`.
+   Keep `IGeneratedAutomation`, `WinUiAutomationAdapter`, and the STA entry point.
 4. Add your own logic if needed, then run:
 
 ```powershell

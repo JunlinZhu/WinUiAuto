@@ -197,7 +197,7 @@
                         >
                     <Button.ToolTip>
                         <ToolTip>
-                            <TextBlock Text="Generate a C# method for recorded UI tasks. Paste into WinUiAutomation.GeneratedApp to run as-is or add custom logic." />
+                            <TextBlock Text="Save and open a complete C# project for recorded UI tasks, including the UiAutomation.Windows NuGet package. Also copy the generated method. Review before running." />
                         </ToolTip>
                     </Button.ToolTip>
                 </Button>

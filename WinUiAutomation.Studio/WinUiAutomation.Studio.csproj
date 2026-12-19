@@ -22,6 +22,11 @@
     <ProjectReference Include="..\WinUiAutomation.Runtime\WinUiAutomation.Runtime.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="..\templates\WinUiAutomation.GeneratedApp.NuGet\Program.cs" LogicalName="GeneratedApp.Program.cs" />
+    <EmbeddedResource Include="..\templates\WinUiAutomation.GeneratedApp.NuGet\WinUiAutomation.GeneratedApp.csproj" LogicalName="GeneratedApp.csproj" />
+  </ItemGroup>
+
   <Target Name="ResolveStudioNativeLibrary" BeforeTargets="AssignTargetPaths">
     <PropertyGroup>
       <_StudioNativePlatform>x64</_StudioNativePlatform>

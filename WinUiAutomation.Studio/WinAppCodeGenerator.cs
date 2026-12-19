@@ -22,12 +22,14 @@ namespace WinUiAutomation.Studio
             script.AppendLine("# Review before running: this script sends real desktop input.");
             script.AppendLine("# Requires winapp ui (tested with winapp 0.8.0) and an unlocked Windows desktop.");
             script.AppendLine("# Full node-path positions cannot be represented; ambiguous selectors fail in winapp.");
-            script.AppendLine("# Clicks and hover target element centers; recorded pointer offsets are not used.");
+            script.AppendLine("# Right-clicks and Firefox native menu wrapper clicks retain offsets; other clicks and hover target element centers.");
             script.AppendLine("param([string] $App, [switch] $AllowSystemKeys, [ValidateRange(0, 60000)] [int] $SubmitDelayMs = 1000, [ValidateRange(0, 2147483647)] [int] $MaxKeyboardDelayMs = 1000)");
             script.AppendLine("$ErrorActionPreference = 'Stop'");
             script.AppendLine("Set-StrictMode -Version Latest");
             script.AppendLine("$PSNativeCommandArgumentPassing = 'Standard'");
             script.AppendLine("Get-Command winapp -CommandType Application -ErrorAction Stop | Out-Null");
+            if (tasks.Any(task => task != null && task.UiTaskName != EnumUiTaskName.KeyboardInput))
+                script.AppendLine(WindowHelpers);
             if (tasks.Any(task => task?.UiTaskName == EnumUiTaskName.KeyboardInput))
             {
                 script.AppendLine(LockKeyHelpers);
@@ -95,9 +97,16 @@ namespace WinUiAutomation.Studio
                 if (isTaskbar)
                     WriteTaskbarTarget(script, windowClass, index);
                 else
-                    WriteApp(script, AppValue(nodes[appIndex]));
-                string windowTarget = isTaskbar ? "@targetWindow" : "-a $targetApp";
-                var leaf = nodes[^1];
+                {
+                    WriteApp(script, AppValue(nodes[appIndex]), windowClass);
+                    script.AppendLine($"$targetWindow = @(Resolve-WinAppWindow $targetApp {index + 1} {Quote(windowClass ?? "")})");
+                }
+                string windowTarget = "@targetWindow";
+                bool isFirefoxMenuWrapper = IsFirefoxMenuWrapper(nodes, appIndex);
+                int leafIndex = nodes.Length - (isFirefoxMenuWrapper ? 2 : 1);
+                var leaf = nodes[leafIndex];
+                if (isFirefoxMenuWrapper)
+                    script.AppendLine("# Firefox's native menu wrapper is not exposed by winapp; target the equivalent UIA menu.");
                 string selector = (isShellDesktopItem && !removeName ? ExactValue(leaf, "name") : null) ??
                     Selector(leaf, removeName, removeAutoId);
                 string namePattern = removeName ? null : PatternValue(leaf, "name");
@@ -112,8 +121,9 @@ namespace WinUiAutomation.Studio
                 string className = removeClassName ? null : ExactValue(leaf, "className");
                 if (!string.IsNullOrEmpty(className))
                     filters += " --class-name " + Quote(className);
+                string actionFilters = filters + " " + windowTarget;
                 var ancestors = new List<Dictionary<string, string>>();
-                for (int ancestor = nodes.Length - 2; !isShellDesktopItem && !isTaskbar && ancestor > appIndex; ancestor--)
+                for (int ancestor = leafIndex - 1; !isShellDesktopItem && !isTaskbar && ancestor > appIndex; ancestor--)
                 {
                     var node = nodes[ancestor];
                     string ancestorName = removeName ? null : PatternValue(node, "name");
@@ -143,7 +153,7 @@ namespace WinUiAutomation.Studio
                 {
                     script.AppendLine("# Resolve the recorded ancestor to a unique live root, not a potentially ambiguous label.");
                     script.AppendLine($"$rootAncestors = ConvertFrom-Json {Quote(JsonSerializer.Serialize(ancestors))}");
-                    script.AppendLine($"$targetRoot = Resolve-WinAppRoot @($rootAncestors) $targetApp {index + 1}");
+                    script.AppendLine($"$targetRoot = Resolve-WinAppRoot @($rootAncestors) $targetApp {index + 1} $targetWindow");
                     filters += " --root $targetRoot";
                 }
                 filters += " " + windowTarget;
@@ -151,9 +161,19 @@ namespace WinUiAutomation.Studio
                 if (selector == null)
                 {
                     script.AppendLine("# Resolve recorded AutomationId/name/class/type filters within the recorded root to one current winapp selector.");
-                    WriteCommand(script, $"search{filters} --max 1000 --json", index, "$selectorJson = ");
+                    WriteCommand(script, $"search{filters} --max 2 --json", index, "$selectorJson = ");
+                    script.AppendLine("if ((($selectorJson -join [Environment]::NewLine) | ConvertFrom-Json).hasMore) {");
+                    WriteCommand(script, $"search{filters} --max 1000 --json", index, "    $selectorJson = ");
+                    script.AppendLine("}");
                     script.AppendLine($"$targetSelector = Resolve-WinAppSelector ($selectorJson -join [Environment]::NewLine) {Quote(namePattern ?? "")} {Quote(classPattern ?? "")} {index + 1} {Quote(autoIdPattern ?? "")}");
-                    target = "$targetSelector" + filters;
+                    if (ancestors.Count > 0)
+                    {
+                        script.AppendLine("# The live runtime slug identifies the scoped result; avoid resolving its root again in a single explicit window.");
+                        script.AppendLine("$targetActionOptions = if ($targetWindow[0] -eq '-w' -and $targetSelector -cmatch '^[a-z]{2,3}-(?:[a-z0-9]+-)?[0-9a-f]{4}$') { @() } else { @('--root', $targetRoot) }");
+                        target = "$targetSelector" + actionFilters + " @targetActionOptions";
+                    }
+                    else
+                        target = "$targetSelector" + filters;
                 }
                 else
                 {
@@ -180,19 +200,26 @@ namespace WinUiAutomation.Studio
                             EnumUiTaskName.LeftDblClick => " --double",
                             _ => ""
                         };
-                        WriteCommand(script, $"click {target}{option}", index);
+                        if (isFirefoxMenuWrapper || task.UiTaskName == EnumUiTaskName.RightClick)
+                        {
+                            script.AppendLine(isFirefoxMenuWrapper
+                                ? "# Preserve the menu-item location instead of clicking the menu container center."
+                                : "# Preserve the context-menu location instead of right-clicking the element center.");
+                            WriteTargetPoint(script, target, task, index);
+                            script.AppendLine($"if ({Number(task.LeftLocal)} -lt 0 -or {Number(task.TopLocal)} -lt 0 -or {Number(task.LeftLocal)} -ge $element.width -or {Number(task.TopLocal)} -ge $element.height) {{ throw 'Recorded click offset is outside the live target.' }}");
+                            WriteCommand(script, $"click --at $point {windowTarget}{option}", index);
+                        }
+                        else
+                            WriteCommand(script, $"click {target}{option}", index);
                         break;
                     case EnumUiTaskName.MouseHover:
                         WriteCommand(script, $"hover {target} --dwell-time 500", index);
                         break;
                     case EnumUiTaskName.Drag:
-                        script.AppendLine("# Drag records a displacement, not a destination selector; only drags require coordinates.");
-                        WriteCommand(script, $"get-property {target} --property BoundingRectangle --json", index, "$targetJson = ");
-                        script.AppendLine("$element = (($targetJson -join [Environment]::NewLine) | ConvertFrom-Json).element");
-                        script.AppendLine("if ($null -eq $element -or $element.width -le 0 -or $element.height -le 0) { throw 'Target has no usable bounding rectangle.' }");
-                        script.AppendLine($"$x = [int]$element.x + {Number(task.LeftLocal)}");
-                        script.AppendLine($"$y = [int]$element.y + {Number(task.TopLocal)}");
-                        script.AppendLine("$point = '{0},{1}' -f $x, $y");
+                        if (task.DragGesture != null)
+                            throw new NotSupportedException($"Task {index + 1}: winapp cannot preserve a timed drag path and its held-button pauses. Export a C# project or play the skill instead.");
+                        script.AppendLine("# Drag records a displacement, not a destination selector; resolve the recorded offset to live coordinates.");
+                        WriteTargetPoint(script, target, task, index);
                         script.AppendLine($"$endPoint = '{{0}},{{1}}' -f ($x + {Number(task.DeltaX)}), ($y + {Number(task.DeltaY)})");
                         WriteCommand(script, $"drag $point $endPoint {windowTarget} --hold-ms 300 --dwell-ms 300", index);
                         break;
@@ -203,10 +230,35 @@ namespace WinUiAutomation.Studio
             return script.ToString();
         }
 
-        private static void WriteApp(StringBuilder script, string recordedApp)
+        private static void WriteTargetPoint(StringBuilder script, string target, RecordedUiTask task, int index)
+        {
+            WriteCommand(script, $"get-property {target} --property BoundingRectangle --json", index, "$targetJson = ");
+            script.AppendLine("$element = (($targetJson -join [Environment]::NewLine) | ConvertFrom-Json).element");
+            script.AppendLine("if ($null -eq $element -or $element.width -le 0 -or $element.height -le 0) { throw 'Target has no usable bounding rectangle.' }");
+            script.AppendLine($"$x = [int]$element.x + {Number(task.LeftLocal)}");
+            script.AppendLine($"$y = [int]$element.y + {Number(task.TopLocal)}");
+            script.AppendLine("$point = '{0},{1}' -f $x, $y");
+        }
+
+        private static bool IsFirefoxMenuWrapper(JsonElement[] nodes, int appIndex)
+        {
+            if (nodes.Length <= appIndex + 2 || ExactValue(nodes[appIndex], "className") != "MozillaWindowClass" ||
+                ExactValue(nodes[^1], "className") != "MozillaDropShadowWindowClass" ||
+                ExactValue(nodes[^1], "controlType") != "Menu" || ExactValue(nodes[^2], "controlType") != "Menu")
+                return false;
+            string id = ExactValue(nodes[^1], "automationId");
+            return !string.IsNullOrEmpty(id) && id == ExactValue(nodes[^2], "automationId") &&
+                new[] { "x", "y", "w", "h" }.All(field =>
+                    nodes[^1].TryGetProperty(field, out var leafValue) && leafValue.TryGetInt32(out int leafNumber) &&
+                    nodes[^2].TryGetProperty(field, out var parentValue) && parentValue.TryGetInt32(out int parentNumber) &&
+                    leafNumber == parentNumber);
+        }
+
+        private static void WriteApp(StringBuilder script, string recordedApp, string recordedWindowClass)
         {
             script.AppendLine($"$targetApp = if ($App) {{ $App }} else {{ {Quote(recordedApp ?? "")} }}");
-            script.AppendLine("if ([string]::IsNullOrWhiteSpace($targetApp)) { throw 'No recorded window title. Run this script with -App <process-name, window-title, or PID>.' }");
+            if (string.IsNullOrWhiteSpace(recordedWindowClass))
+                script.AppendLine("if ([string]::IsNullOrWhiteSpace($targetApp)) { throw 'No recorded window title or class. Run this script with -App <process-name, window-title, or PID>.' }");
         }
 
         private static void WriteTaskbarTarget(StringBuilder script, string windowClass, int index)
@@ -274,6 +326,36 @@ namespace WinUiAutomation.Studio
             return ExactValue(node, "name");
         }
 
+        private const string WindowHelpers = """
+            function Resolve-WinAppWindow([string] $App, [int] $TaskNumber, [string] $ClassName) {
+                if ($App -and [string]::IsNullOrWhiteSpace($App)) { throw "Task $TaskNumber has a whitespace-only app override." }
+                $hasApp = -not [string]::IsNullOrWhiteSpace($App)
+                if (-not $hasApp -and [string]::IsNullOrWhiteSpace($ClassName)) { throw "Task $TaskNumber needs a recorded window title or class, or an -App override." }
+                [string[]] $options = if ($hasApp) { @('-a', $App, '--json') } else { @('--json') }
+                $windowJson = winapp ui list-windows @options
+                if ($LASTEXITCODE -ne 0) { throw "winapp window discovery failed at task $TaskNumber (exit $LASTEXITCODE). $($windowJson -join [Environment]::NewLine)" }
+                $windows = @(($windowJson -join [Environment]::NewLine) | ConvertFrom-Json)
+                if (-not $hasApp) {
+                    $windows = @($windows | Where-Object {
+                        $classField = $_.PSObject.Properties['className']
+                        $null -ne $classField -and [string]::Equals([string]$classField.Value, $ClassName, [StringComparison]::Ordinal)
+                    })
+                    if ($windows.Count -ne 1) { throw "Task $TaskNumber requires exactly one window with class '$ClassName'; found $($windows.Count). Inspect with winapp ui list-windows --json and refine the recording or supply -App." }
+                }
+                if ($windows.Count -eq 0) { throw "Task $TaskNumber has no matching window for app '$App'." }
+                if ($windows.Count -eq 1) {
+                    $handleField = $windows[0].PSObject.Properties['hwnd']
+                    $handle = 0L
+                    if ($null -eq $handleField -or -not [long]::TryParse([string]$handleField.Value, [ref]$handle) -or $handle -le 0) {
+                        throw "Task $TaskNumber matched a window without a usable handle."
+                    }
+                    return @('-w', [string]$handle)
+                }
+                # Preserve app-wide ambiguity checks instead of choosing an arbitrary window.
+                return @('-a', $App)
+            }
+            """;
+
         private const string SelectorHelpers = """
             function Test-WinAppField([string] $Value, [string] $Pattern) {
                 if ($Pattern.StartsWith('contains:', [StringComparison]::Ordinal)) {
@@ -308,9 +390,9 @@ namespace WinUiAutomation.Studio
                 }
                 return [string]$selectorField.Value
             }
-            function Resolve-WinAppRoot([object[]] $Ancestors, [string] $App, [int] $TaskNumber) {
+            function Resolve-WinAppRoot([object[]] $Ancestors, [string] $App, [int] $TaskNumber, [string[]] $WindowTarget) {
                 $ancestor = $Ancestors[0]
-                $options = @('-a', $App, '--max', '1000', '--json')
+                $options = if ($null -ne $WindowTarget -and $WindowTarget.Count -gt 0) { @($WindowTarget) + '--json' } else { @('-a', $App, '--json') }
                 foreach ($identity in @($ancestor.automationId, $ancestor.name)) {
                     if ($identity -and -not $identity.StartsWith('contains:', [StringComparison]::Ordinal) -and -not $identity.StartsWith('starts-with:', [StringComparison]::Ordinal)) {
                         $options += $identity
@@ -321,16 +403,23 @@ namespace WinUiAutomation.Studio
                 if ($ancestor.className -and -not $ancestor.className.StartsWith('contains:', [StringComparison]::Ordinal) -and -not $ancestor.className.StartsWith('starts-with:', [StringComparison]::Ordinal)) {
                     $options += @('--class-name', $ancestor.className)
                 }
-                $rootJson = winapp ui search @options
+                $rootJson = winapp ui search @options --max 2
                 $json = $rootJson -join [Environment]::NewLine
                 if ($LASTEXITCODE -ne 0) { throw "winapp root search failed at task $TaskNumber (exit $LASTEXITCODE), app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)'. $json" }
                 $result = $json | ConvertFrom-Json
                 $candidates = @(Get-WinAppMatches $result $ancestor.name $ancestor.className $ancestor.automationId)
                 if (($result.hasMore -or $candidates.Count -gt 1) -and $Ancestors.Count -gt 1) {
-                    $parentRoot = Resolve-WinAppRoot $Ancestors[1..($Ancestors.Count - 1)] $App $TaskNumber
-                    $rootJson = winapp ui search @options --root $parentRoot
+                    $parentRoot = Resolve-WinAppRoot $Ancestors[1..($Ancestors.Count - 1)] $App $TaskNumber $WindowTarget
+                    $options += @('--root', $parentRoot)
+                    $rootJson = winapp ui search @options --max 2
                     $json = $rootJson -join [Environment]::NewLine
                     if ($LASTEXITCODE -ne 0) { throw "winapp scoped root search failed at task $TaskNumber (exit $LASTEXITCODE), app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)', root '$parentRoot'. $json" }
+                    $result = $json | ConvertFrom-Json
+                }
+                if ($result.hasMore) {
+                    $rootJson = winapp ui search @options --max 1000
+                    $json = $rootJson -join [Environment]::NewLine
+                    if ($LASTEXITCODE -ne 0) { throw "winapp expanded root search failed at task $TaskNumber (exit $LASTEXITCODE), app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)'. $json" }
                 }
                 return Resolve-WinAppSelector $json $ancestor.name $ancestor.className $TaskNumber $ancestor.automationId
             }
@@ -340,7 +429,39 @@ namespace WinUiAutomation.Studio
         {
             if (value.IndexOf('\0') >= 0)
                 throw new NotSupportedException("WinApp arguments cannot contain NUL characters.");
-            return "'" + value.Replace("'", "''") + "'";
+            if (!value.Any(IsPowerShellSmartQuote))
+                return "'" + value.Replace("'", "''") + "'";
+
+            var expression = new StringBuilder("(");
+            var segment = new StringBuilder();
+            foreach (char character in value)
+            {
+                if (!IsPowerShellSmartQuote(character))
+                {
+                    segment.Append(character);
+                    continue;
+                }
+
+                AppendLiteralSegment(expression, segment);
+                if (expression.Length > 1)
+                    expression.Append(" + ");
+                expression.Append("[char]0x").Append(((int)character).ToString("X4", CultureInfo.InvariantCulture));
+            }
+            AppendLiteralSegment(expression, segment);
+            return expression.Append(')').ToString();
+        }
+
+        private static bool IsPowerShellSmartQuote(char character) =>
+            character is '\u2018' or '\u2019' or '\u201C' or '\u201D';
+
+        private static void AppendLiteralSegment(StringBuilder expression, StringBuilder segment)
+        {
+            if (segment.Length == 0)
+                return;
+            if (expression.Length > 1)
+                expression.Append(" + ");
+            expression.Append('\'').Append(segment.ToString().Replace("'", "''")).Append('\'');
+            segment.Clear();
         }
 
         private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);

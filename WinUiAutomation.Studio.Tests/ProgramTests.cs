@@ -13,7 +13,7 @@ public sealed class ProgramTests
         Assert.IsFalse(Program.HasSkillFileArgument(Array.Empty<string>()));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("skill.json", true)]
     [DataRow(@"C:\skills with spaces\SearchCopilot.winui-skill.json", true)]
     [DataRow(@"C:\skills\SKILL.JSON", true)]
@@ -31,7 +31,7 @@ public sealed class ProgramTests
         Assert.IsTrue(Program.HasSkillFileArgument(new[] { "--unexpected", "skill.json" }));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("[{\"controlType\":\"Window\",\"name\":\"Calculator\"},{\"controlType\":\"Button\",\"name\":\"Seven\"}]", "LeftClick on Button \"Seven\"")]
     [DataRow("[{\"controlType\":\"Button\"}]", "LeftClick on Button")]
     [DataRow("[{\"name\":\"Seven\"}]", "LeftClick \"Seven\"")]
@@ -46,7 +46,7 @@ public sealed class ProgramTests
         Assert.AreEqual($"Task 3: {description}: ElementNotFound", Program.FormatTaskResult(result));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(AutomationTaskAction.KeyboardInput, "KeyboardInput")]
     [DataRow(AutomationTaskAction.MouseWheel, "MouseWheel")]
     public void TaskResultWithoutTargetIncludesActionAndStatus(AutomationTaskAction action, string description)

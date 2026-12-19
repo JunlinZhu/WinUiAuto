@@ -57,12 +57,12 @@ The generated C# sample in [`templates/WinUiAutomation.GeneratedApp/Program.cs`]
 5. Right-click the taskbar button **Microsoft 365 Copilot - 1 running window pinned**.
 6. Left-click **Close window** in the context menu.
 7. Click **Stop recording**.
-8. Click **C#** to generate the `RunGeneratedAutomation(IGeneratedAutomation automation, Action<int>? sleep = null)` method and copy it to the clipboard. Paste it into the template's `Program` class, replacing the sample method while retaining the adapter and interface.
-9. Name the method `RunGeneratedAutomation_SearchCopilot` to match the existing `Main` call, or update `Main` to call the new method through `new WinUiAutomationAdapter(automation)`.
-10. Run the generated app:
+8. Click **C#** and save `WinUiAutomation.GeneratedApp.csproj` in a new or empty folder. Studio creates the project with a matching `UiAutomation.Windows` NuGet package reference and a complete `Program.cs`, including the recorded method, adapter, interface, and STA entry point. Existing project or `Program.cs` files are not overwritten.
+9. Studio opens the `.csproj` using its Windows file association (normally Visual Studio) and also copies the generated method to the clipboard. Opening the project does not run the recording. Review the source and add custom logic if needed. The generated project requires the .NET 10 SDK; restore downloads the package and its native runtime assets.
+10. From the saved project directory, run the generated app:
 
 ```powershell
-dotnet run --project .\templates\WinUiAutomation.GeneratedApp\WinUiAutomation.GeneratedApp.csproj -c Release
+dotnet run --project .\WinUiAutomation.GeneratedApp.csproj -c Release
 ```
 
 The Search/Copilot targets depend on the Windows version and installed apps, so verify or update the recorded paths on the machine where the automation will run. Review generated code before running: it sends real mouse and keyboard input.
@@ -132,13 +132,47 @@ Letters reflect recorded Caps Lock/Shift; shortcuts and non-text keys use bracke
 This is a key-based preview, not reconstructed layout/IME text; layout-dependent OEM keys
 remain named keys. The executable commands retain the original virtual keys.
 Comments respect selector omissions and keep multiline labels on a single comment line.
-Clicks and hover use element selectors directly, never `--at` or
-bounding-rectangle calculations, and act at the element center rather than the recorded
-pointer offset. Mouse targets prefer AutomationId, then name, with control type, class, and
+Left-clicks, double-clicks, and hover normally use element selectors directly and act at
+the element center. Right-clicks resolve the selected element's live bounds and retain
+the recorded pointer offset with `--at`, so a context menu opens at the recorded content
+(for example, selected message text) rather than the document center. Failed lookups,
+invalid bounds, and offsets outside the live target stop playback before input.
+Firefox recordings can end in a native
+`MozillaDropShadowWindowClass` menu wrapper that winapp does not expose. When its
+AutomationId, menu type, and recorded bounds match its parent menu, export targets that
+parent instead. These menu clicks use the live menu bounds plus the recorded offset
+with `--at`, preserving the intended item rather than clicking the menu center. Missing
+menus, failed lookups, and offsets outside the live menu stop playback; this is not a
+fallback for failed selectors. Keep the menu AutomationId enabled when it has no name
+or class. Mouse targets prefer AutomationId, then name, with control type, class, and
 the nearest identifiable ancestor as filters. Ancestors are resolved by their retained
 name, AutomationId, type, and class to a unique live selector before use as `--root`;
 raw labels such as `Shortcuts` are not passed as roots. Ambiguous or truncated root
-searches are narrowed within a broader recorded ancestor when available. Live selector
+searches are narrowed within a broader recorded ancestor when available. Root and
+fallback-target searches first request only two results, avoiding enumeration of up to
+1,000 matches just to discover that a broad search needs narrowing. Truncated root probes
+are scoped before expanding; searches still expand to 1,000 when necessary to apply
+all retained filters. Unique searches do not run a second time. This reduces work for
+large, repetitive trees. Each mouse task discovers its current app windows once. If exactly
+one matches, root searches, leaf searches, and the action reuse that explicit HWND with
+`-w`, avoiding repeated app-wide window discovery. Multiple windows retain `-a` and its
+ambiguity checks; no arbitrary window or persistent window cache is used.
+Unnamed windows are discovered by their recorded exact window class when no `-App`
+override is supplied. Exactly one class match with a usable HWND is required; missing
+or ambiguous matches stop playback. Window classes remain available for window
+discovery independently of the element class-omission checkbox. A global `-App`
+override still applies to every task and is generally unsuitable for cross-app recordings.
+Locating an unnamed window does not recover a meaningful element from a full-screen
+input pane: its selector click still targets the pane center, not the recorded location.
+Re-record such clicks against an actionable element for coordinate-free replay.
+For a target resolved by a scoped search to a live runtime-ID slug, the action uses that
+slug, retained type/class filters, and the explicit HWND without resolving `--root` again.
+The recorded root still constrains discovery. Plain AutomationId/name targets, non-slug
+results, and app-scoped actions retain their root. Winapp still checks action-target
+uniqueness and freshness; missing, stale, or ambiguous identities are not substituted.
+These optimizations do not reproduce Studio's native path-directed locator:
+winapp still performs separate process launches and selector lookups for searches and actions.
+Live selector
 resolution requires `isOffscreen: false`, so hidden browser-tab trees do not compete
 with the visible target. Search failures include the app, ancestor, and native JSON
 diagnostic output instead of only an exit code. Missing or
@@ -276,7 +310,7 @@ including when using a customized NuGet cache.
 To create an app without cloning the repository or building C++ projects:
 
 ```powershell
-dotnet new install UiAutomation.Windows::0.1.2
+dotnet new install UiAutomation.Windows::0.1.3
 dotnet new winui-automation -n MyAutomationApp
 Set-Location .\MyAutomationApp
 dotnet restore

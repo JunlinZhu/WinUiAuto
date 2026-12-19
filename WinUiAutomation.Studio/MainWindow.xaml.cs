@@ -160,14 +160,14 @@ namespace WinUiAutomation.Studio
             }
         }
 
-        public static void AddRecordedUi(RecordedUiTask uiTask)
+        public static void AddRecordedUi(RecordedUiTask uiTask, DateTime? actionStartedTimeUtc = null)
         {
             lock (RecordedUiTask.s_lockRecordedUi)
             {
                 DateTime now = DateTime.UtcNow;
                 uiTask.RecordedGapMs = s_lastRecordedTaskTimeUtc == DateTime.MinValue
                     ? 0
-                    : (int)Math.Min(int.MaxValue, Math.Max(0, (now - s_lastRecordedTaskTimeUtc).TotalMilliseconds));
+                    : (int)Math.Min(int.MaxValue, Math.Max(0, ((actionStartedTimeUtc ?? now) - s_lastRecordedTaskTimeUtc).TotalMilliseconds));
                 s_lastRecordedTaskTimeUtc = now;
 
                 if (RecordedUiTask.s_listRecordedUi.Count == 0)
@@ -808,62 +808,65 @@ namespace WinUiAutomation.Studio
 
         private void GenerateCSCode(object sender, RoutedEventArgs e)
         {
-            StringBuilder sb = new StringBuilder();
-
-            lock (RecordedUiTask.s_lockRecordedUi)
+            try
             {
-                if (RecordedUiTask.s_listRecordedUi.Count == 0)
+                string method;
+                lock (RecordedUiTask.s_lockRecordedUi)
                 {
-                    return;
-                }
-
-                if (btnRecord.IsChecked == true)
-                {
-                    btnRecord_Click(null, null);
-                }
-
-                int nOrder = 0;
-                int nOrderFocused = 0;
-                foreach (var uiTask in RecordedUiTask.s_listRecordedUi)
-                {
-                    if (uiTask.UiTaskName == EnumUiTaskName.LeftClick)
+                    if (RecordedUiTask.s_listRecordedUi.Count == 0)
                     {
-                        nOrderFocused = nOrder;
+                        MessageBox.Show(this, "Record or load UI tasks before exporting a C# project.",
+                            "C# export", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
                     }
 
-                    if (uiTask == RecordedUiTask.s_listRecordedUi.First())
+                    if (btnRecord.IsChecked == true)
                     {
-                        sb.AppendLine("internal static void RunGeneratedAutomation(IGeneratedAutomation automation, Action<int>? sleep = null)");
-                        sb.AppendLine("{");
-                        sb.AppendLine("\tsleep ??= Thread.Sleep;");
-                        sb.AppendLine();
+                        btnRecord_Click(null, null);
                     }
 
-                    sb.AppendLine(IndentCodeBlock(uiTask.CreateCSCode(nOrder++, nOrderFocused,
+                    method = CSharpProjectExporter.GenerateMethod(RecordedUiTask.s_listRecordedUi,
                         checkboxRemoveName.IsChecked == true,
                         checkboxRemoveClassName.IsChecked == true,
-                        checkboxRemoveAutoId.IsChecked == true), "\t"));
-
-                    if (uiTask == RecordedUiTask.s_listRecordedUi.Last())
-                    {
-                        sb.AppendLine("}");
-                    }
+                        checkboxRemoveAutoId.IsChecked == true);
                 }
-            }
 
-            if (sb.Length > 0)
-            {
-                Clipboard.SetText(sb.ToString());
+                var dialog = new SaveFileDialog
+                {
+                    Filter = "C# project (*.csproj)|*.csproj",
+                    DefaultExt = "csproj",
+                    AddExtension = true,
+                    FileName = "WinUiAutomation.GeneratedApp.csproj",
+                    OverwritePrompt = false,
+                    Title = "Save C# project in a new or empty folder"
+                };
+                if (dialog.ShowDialog(this) != true)
+                    return;
+
+                CSharpProjectExporter.WriteProject(dialog.FileName, method);
+                Clipboard.SetText(method);
+                using var project = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = dialog.FileName,
+                    WorkingDirectory = System.IO.Path.GetDirectoryName(dialog.FileName),
+                    UseShellExecute = true
+                });
 
                 this.Dispatcher.Invoke(new Action(() =>
                 {
-                    SetButtonToolTipText(btnGenerateCode, "Generated WinUiAutomation code copied to clipboard");
+                    SetButtonToolTipText(btnGenerateCode, "C# project saved and opened; generated method copied to clipboard. Review before running.");
                     ((ToolTip)btnGenerateCode.ToolTip).IsOpen = true;
 
                     timer = new System.Timers.Timer(2000) { Enabled = true, AutoReset = false };
                     timer.Elapsed += ResetToolTip;
                     timer.Start();
                 }), System.Windows.Threading.DispatcherPriority.ContextIdle);
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or FormatException or
+                NotSupportedException or System.Text.Json.JsonException or System.IO.IOException or
+                UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException or System.ComponentModel.Win32Exception)
+            {
+                MessageBox.Show(this, exception.Message, "Unable to export or open C# project", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 

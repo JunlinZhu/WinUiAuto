@@ -1,4 +1,6 @@
-﻿namespace WinUiAutomation.Studio
+﻿#nullable enable annotations
+
+namespace WinUiAutomation.Studio
 {
     using System;
     using System.ComponentModel;

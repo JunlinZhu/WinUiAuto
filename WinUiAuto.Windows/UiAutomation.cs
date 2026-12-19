@@ -43,6 +43,30 @@ public readonly record struct UiRectangle(int Left, int Top, int Right, int Bott
 
 public sealed record UiCaptureResult(string NodePath, UiRectangle Bounds);
 
+public sealed record UiDragPoint(int DeltaX, int DeltaY, int ElapsedMilliseconds);
+
+public sealed record UiDragGesture
+{
+    public required IReadOnlyList<UiDragPoint> Points { get; init; }
+    public int DurationMilliseconds { get; init; }
+
+    public void Validate()
+    {
+        ArgumentNullException.ThrowIfNull(Points);
+        ArgumentOutOfRangeException.ThrowIfNegative(DurationMilliseconds);
+        if (Points.Count == 0)
+            throw new ArgumentException("A timed drag requires at least one movement point.", nameof(Points));
+        int previousTime = 0;
+        foreach (UiDragPoint point in Points)
+        {
+            ArgumentNullException.ThrowIfNull(point);
+            if (point.ElapsedMilliseconds < previousTime || point.ElapsedMilliseconds > DurationMilliseconds)
+                throw new ArgumentException("Drag point times must be nonnegative, ordered, and within the gesture duration.", nameof(Points));
+            previousTime = point.ElapsedMilliseconds;
+        }
+    }
+}
+
 public sealed class UiLocateOptions
 {
     public bool Flash { get; init; }
@@ -307,6 +331,31 @@ public sealed class WinUiAutomation : IDisposable
         });
     }
 
+    public void PerformDrag(UiRectangle bounds, int offsetX, int offsetY, UiDragGesture gesture,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(gesture);
+        gesture.Validate();
+        NativeDragPoint[] points = gesture.Points.Select(point => new NativeDragPoint
+        {
+            DeltaX = point.DeltaX,
+            DeltaY = point.DeltaY,
+            ElapsedMilliseconds = point.ElapsedMilliseconds
+        }).ToArray();
+        Invoke(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            NativeMethods.ResetAbortLocateUiByPath();
+            using CancellationTokenRegistration registration = cancellationToken.Register(() => NativeMethods.AbortLocateUiByPath());
+            int result = NativeMethods.DragTask(NativeRectangle.FromManaged(bounds), offsetX, offsetY,
+                points, points.Length, gesture.DurationMilliseconds);
+            if (result == EAbort)
+                cancellationToken.ThrowIfCancellationRequested();
+            ThrowIfFailed(result, nameof(PerformDrag));
+            return 0;
+        });
+    }
+
     public void SendKeyboardInput(string text, bool capsLock = false, bool numLock = false, bool scrollLock = false)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -524,6 +573,14 @@ internal static partial class UiElementStateParser
 }
 
 [StructLayout(LayoutKind.Sequential)]
+internal struct NativeDragPoint
+{
+    public int DeltaX;
+    public int DeltaY;
+    public int ElapsedMilliseconds;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal struct NativeRectangle
 {
     public int Left;
@@ -568,6 +625,10 @@ internal struct NativeUiSnapshotQuery
 
 internal static class NativeMethods
 {
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Winapi)]
+    internal static extern int DragTask(NativeRectangle bounds, int offsetX, int offsetY,
+        [In] NativeDragPoint[] points, int pointCount, int durationMilliseconds);
+
     private const string LibraryName = "UiAutoLib.dll";
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Winapi)]
@@ -584,6 +645,9 @@ internal static class NativeMethods
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Winapi)]
     internal static extern uint AbortLocateUiByPath();
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Winapi)]
+    internal static extern void ResetAbortLocateUiByPath();
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Winapi)]
     internal static extern uint FlashRect(ref NativeRectangle bounds, int red, int green, int blue, int duration, int inflate);

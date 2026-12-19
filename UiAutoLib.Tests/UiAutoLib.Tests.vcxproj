@@ -31,7 +31,7 @@
 	<ClCompile><WarningLevel>Level3</WarningLevel><SDLCheck>true</SDLCheck><ConformanceMode>true</ConformanceMode><LanguageStandard>stdcpp20</LanguageStandard><PrecompiledHeader>NotUsing</PrecompiledHeader><AdditionalIncludeDirectories>..\UIAutoLib;$(VCInstallDir)Auxiliary\VS\UnitTest\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
 	<Link><SubSystem>Windows</SubSystem><GenerateDebugInformation>true</GenerateDebugInformation><AdditionalLibraryDirectories>$(VCInstallDir)Auxiliary\VS\UnitTest\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories></Link>
   </ItemDefinitionGroup>
-  <ItemGroup><ClCompile Include="..\UIAutoLib\BuildPathToUi.cpp" /><ClCompile Include="..\UIAutoLib\FindUiByPath.cpp" /><ClCompile Include="..\UIAutoLib\UiTreeWalkCommon.cpp" /><ClCompile Include="UiAutoLibTests.cpp" /></ItemGroup>
+  <ItemGroup><ClCompile Include="..\UIAutoLib\BuildPathToUi.cpp" /><ClCompile Include="..\UIAutoLib\FindUiByPath.cpp" /><ClCompile Include="..\UIAutoLib\UiTreeWalkCommon.cpp" /><ClCompile Include="..\UIAutoLib\UiPlayer.cpp" /><ClCompile Include="UiAutoLibTests.cpp" /><ClCompile Include="UiDragTests.cpp" /></ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
 </Project>

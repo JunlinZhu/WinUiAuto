@@ -111,7 +111,7 @@ public sealed class CalculatorPlanTests
         Assert.AreEqual("num3Button -> plusButton -> <none>", sequence);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("7")]
     [DataRow("(square root of pi) power 3.4")]
     public async Task EveryRecordedNameAutomationIdPairIsSentRegardlessOfExpression(string expression)
@@ -303,7 +303,7 @@ public sealed class CalculatorPlanTests
         tasks = nodes.Select(node => new { uiTaskName = "LeftClick", nodeName = node })
     });
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("{}")]
     [DataRow("{\"tasks\":[{\"uiTaskName\":\"LeftClick\"}]}")]
     [DataRow("{\"tasks\":[],\"unexpected\":true}")]
@@ -413,7 +413,7 @@ public sealed class CalculatorPlanTests
         Assert.AreEqual(first.Target!.Value.GetRawText(), skill.Tasks.Single().Target!.Value.GetRawText());
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("UnknownUiTask", "num7Button")]
     [DataRow("3002", "num7Button")]
     [DataRow("leftClick", "num7Button")]

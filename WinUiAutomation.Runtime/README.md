@@ -39,7 +39,7 @@ Pass `taskCompleted` to `Play` to receive each task result synchronously on the 
 
 ## Versioned skill JSON
 
-`AutomationSkillJson` is the durable interchange format for Studio, runners, and agents. Version 2 adds completion assertions; version 1 remains readable. Node paths are embedded JSON arrays, action names are camel-case strings, delays are milliseconds, and keyboard input is explicitly Base64.
+`AutomationSkillJson` is the durable interchange format for Studio, runners, and agents. Version 3 adds timed drag gestures; version 2 adds completion assertions. Versions 1 and 2 remain readable with legacy drag behavior. Node paths are embedded JSON arrays, action names are camel-case strings, delays are milliseconds, and keyboard input is explicitly Base64.
 
 ```csharp
 AutomationSkill skill = AutomationSkill.FromSequence(sequence);
@@ -64,7 +64,7 @@ Readers reject unknown formats, versions, and properties rather than silently ch
 ```json
 {
   "format": "win-ui-automation-skill",
-	"schemaVersion": 2,
+	"schemaVersion": 3,
   "name": "Open Settings",
   "tasks": [
 	{
@@ -94,6 +94,34 @@ Readers reject unknown formats, versions, and properties rather than silently ch
 ```
 
 Assertions run after playback and are combined with AND semantics. `elementExists` succeeds when the target resolves; `elementNotExists` succeeds when it does not. Each result reports success, timeout, or cancellation plus attempts, elapsed time, and the last locate result.
+
+### Timed drags
+
+A version-3 `drag` task can include `dragGesture`:
+
+```json
+"dragGesture": {
+  "durationMilliseconds": 2300,
+  "points": [
+	{ "deltaX": 10, "deltaY": 80, "elapsedMilliseconds": 100 },
+	{ "deltaX": 20, "deltaY": 460, "elapsedMilliseconds": 300 }
+  ]
+}
+```
+
+Point coordinates are relative to the press location (the located bounds plus
+the task's offsets). Times are milliseconds since mouse-down; total duration ends
+at mouse-up. This example holds at the last point for 2000 ms, preserving edge
+auto-scrolling while selecting text. Intermediate pauses and movement paths are
+also retained. The final point must match the task's `deltaX`/`deltaY`; point times
+must be nonnegative, ordered, and no greater than the duration.
+
+Playback uses `IAutomationDriver.PerformDrag` for timed gestures and releases the
+button on cancellation. Custom drivers must implement this method to support
+timed drags. Tasks without a gesture keep the existing fixed-duration drag path.
+Previously recorded start/end-only drags cannot recover omitted hold time and
+must be re-recorded. A timed drag's following delay starts after its release,
+so its duration is not subtracted from that delay.
 
 `valueEquals` and `textEquals` compare `expectedValue` with the located target's value or name/value. `screenshotChanged` compares a captured PNG with `expectedScreenshotBase64` and is intended for custom-rendered surfaces.
 

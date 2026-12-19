@@ -2,6 +2,8 @@
 using System.Text;
 using System.Threading;
 using System.Diagnostics;
+using System.Collections.Generic;
+using UiAutomation.Windows;
 
 namespace WinUiAutomation.Studio
 {
@@ -23,6 +25,12 @@ namespace WinUiAutomation.Studio
         internal static int PendingWheelAmount => wheelAmount;
         static int leftDown, topDown, leftMove, topMove;
         static DateTime lastRecordedDateTime = DateTime.MinValue;
+        internal static Func<long> TimestampMilliseconds = () => Environment.TickCount64;
+        static long dragStartedTimestamp;
+        static DateTime dragStartedDateTime;
+        static readonly List<UiDragPoint> dragPoints = new List<UiDragPoint>();
+        static string dragNodePath;
+        static RECT dragStartRect;
 
         // recording thread
         public static Thread s_threadRecorder = null;
@@ -98,10 +106,20 @@ namespace WinUiAutomation.Studio
             }
         }
 
-        public static void Init()
+        internal static void ResetRecordingState()
         {
+            CancelHoverTimer();
             s_strUiNodePath = null;
             lastRecordedDateTime = DateTime.MinValue;
+            s_mouseState = MouseState.Idle;
+            wheelAmount = 0;
+            dragPoints.Clear();
+            dragNodePath = null;
+        }
+
+        public static void Init()
+        {
+            ResetRecordingState();
             KeyboardEventHandler.s_listRecordedKeycode.Clear();
 
             s_eventQuitRecording.Reset();
@@ -133,6 +151,7 @@ namespace WinUiAutomation.Studio
 
                 s_threadRecorder = null;
             }
+            ResetRecordingState();
         }
 
         private static bool AreSameRect(RECT rect1, RECT rect2)
@@ -184,17 +203,13 @@ namespace WinUiAutomation.Studio
                                 try
                                 {
                                     sb.Clear();
-                                    s_rectLast = s_rectCursor;
-                                    UiAutoLib.CaptureUiPath(ptUiWalking.X, ptUiWalking.Y, leftToRoot, sb, sb.Capacity, ref s_rectCursor);
+                                    RECT capturedRect = default;
+                                    UiAutoLib.CaptureUiPath(ptUiWalking.X, ptUiWalking.Y, leftToRoot, sb, sb.Capacity, ref capturedRect);
+                                    SetCapturedPath(sb.ToString(), capturedRect);
 
-                                    if (!AreSameRect(s_rectCursor, s_rectLast))
+                                    if (s_mouseState == MouseState.Idle && !AreSameRect(s_rectCursor, s_rectLast))
                                     {
                                         StartHoverTimer();
-                                    }
-
-                                    lock (s_lockUiPath)
-                                    {
-                                        s_strUiNodePath = sb.ToString();
                                     }
                                 }
                                 catch (Exception ex)
@@ -220,12 +235,23 @@ namespace WinUiAutomation.Studio
             }
         }
 
+        internal static void SetCapturedPath(string nodePath, RECT rect)
+        {
+            lock (s_lockUiPath)
+            {
+                s_rectLast = s_rectCursor;
+                s_rectCursor = rect;
+                s_strUiNodePath = nodePath;
+            }
+        }
+
         public static void MouseMove(int left, int top)
         {
             if (s_mouseState == MouseState.LeftDown)
             {
                 CancelHoverTimer();
                 s_mouseState = MouseState.Dragging;
+                RecordDragPoint(left, top);
                 s_eventRecordNow.Reset();
                 return;
             }
@@ -233,6 +259,7 @@ namespace WinUiAutomation.Studio
             if (s_mouseState == MouseState.Dragging)
             {
                 CancelHoverTimer();
+                RecordDragPoint(left, top);
                 return;
             }
 
@@ -256,13 +283,21 @@ namespace WinUiAutomation.Studio
             s_eventRecordNow.Set();
         }
 
-        static void CreateUiTask(EnumUiTaskName taskName, int leftLocal, int topLocal, int delaX, int deltaY)
+        private static void RecordDragPoint(int left, int top)
+        {
+            var point = new UiDragPoint(left - leftDown, top - topDown,
+                checked((int)(TimestampMilliseconds() - dragStartedTimestamp)));
+            if (dragPoints.Count == 0 || dragPoints[^1].DeltaX != point.DeltaX || dragPoints[^1].DeltaY != point.DeltaY)
+                dragPoints.Add(point);
+        }
+
+        static void CreateUiTask(EnumUiTaskName taskName, int leftLocal, int topLocal, int delaX, int deltaY, UiDragGesture gesture = null)
         {
             CancelHoverTimer();
             string uiPath;
             lock (MouseEventHandler.s_lockUiPath)
             {
-                uiPath = MouseEventHandler.s_strUiNodePath;
+                uiPath = gesture == null ? MouseEventHandler.s_strUiNodePath : dragNodePath;
             }
 
             if (string.IsNullOrEmpty(uiPath))
@@ -273,11 +308,6 @@ namespace WinUiAutomation.Studio
                 return;
             }
 
-            int RecordedGapMs = 0;
-            if (lastRecordedDateTime != DateTime.MinValue)
-            {
-                RecordedGapMs = (int)(System.DateTime.Now - lastRecordedDateTime).TotalMilliseconds;
-            }
             lastRecordedDateTime = System.DateTime.Now;
 
             var nodesRootToLeaf = UiTreeNode.UiTreeNodesFromString(uiPath);
@@ -286,8 +316,8 @@ namespace WinUiAutomation.Studio
             lastRecordedUi.TopLocal = topLocal;
             lastRecordedUi.DeltaX = delaX;
             lastRecordedUi.DeltaY = deltaY;
-            lastRecordedUi.RecordedGapMs = RecordedGapMs;
-            MainWindow.AddRecordedUi(lastRecordedUi);
+            lastRecordedUi.DragGesture = gesture;
+            MainWindow.AddRecordedUi(lastRecordedUi, gesture == null ? null : dragStartedDateTime);
         }
 
         public static void ResolvePendingWheelTask(int left, int top)
@@ -339,6 +369,7 @@ namespace WinUiAutomation.Studio
 
         public static void LeftMouseDown(int left, int top)
         {
+            CancelHoverTimer();
             ResolvePendingWheelTask(left, top);
 
             lock (MouseEventHandler.s_lockUiPath)
@@ -348,6 +379,11 @@ namespace WinUiAutomation.Studio
                     s_mouseState = MouseState.LeftDown;
                     leftDown = left;
                     topDown = top;
+                    dragStartedTimestamp = TimestampMilliseconds();
+                    dragStartedDateTime = DateTime.UtcNow;
+                    dragPoints.Clear();
+                    dragNodePath = s_strUiNodePath;
+                    dragStartRect = s_rectCursor;
                 }
             }
         }
@@ -362,9 +398,18 @@ namespace WinUiAutomation.Studio
             var deltaX = left - leftDown;
             var deltaY = top - topDown;
 
-            if (s_mouseState == MouseState.Dragging && (Math.Abs(deltaX) + Math.Abs(deltaY)) > 1)
+            if (s_mouseState == MouseState.LeftDown || s_mouseState == MouseState.Dragging)
+                RecordDragPoint(left, top);
+
+            if ((s_mouseState == MouseState.LeftDown || s_mouseState == MouseState.Dragging) &&
+                dragPoints.Exists(point => Math.Abs(point.DeltaX) + Math.Abs(point.DeltaY) > 1))
             {
-                CreateUiTask(EnumUiTaskName.Drag, leftLocal, topLocal, deltaX, deltaY);
+                var gesture = new UiDragGesture
+                {
+                    Points = dragPoints.ToArray(),
+                    DurationMilliseconds = checked((int)(TimestampMilliseconds() - dragStartedTimestamp))
+                };
+                CreateUiTask(EnumUiTaskName.Drag, leftDown - dragStartRect.Left, topDown - dragStartRect.Top, deltaX, deltaY, gesture);
             }
             else
             {
@@ -388,6 +433,8 @@ namespace WinUiAutomation.Studio
             }
 
             s_mouseState = MouseState.Idle;
+            dragPoints.Clear();
+            dragNodePath = null;
         }
 
         public static void RightMouseDown(int left, int top)

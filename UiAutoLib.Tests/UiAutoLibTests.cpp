@@ -190,7 +190,161 @@ namespace UiAutoLibTests
 
     TEST_CLASS(FindUiByPathTests)
     {
+        static std::wstring CaptureParentPath(EqualBoundsWindow& testWindow, RECT& rect)
+        {
+            Assert::IsNotNull(testWindow.window);
+            Assert::IsTrue(GetWindowRect(GetDlgItem(testWindow.window, 101), &rect) != FALSE);
+            BuildPathToUi builder;
+            std::wstring path;
+            Assert::IsTrue(builder.PathFromRootToLeaf(
+                (rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2, path, rect) == S_OK);
+            Assert::IsTrue(path.substr(path.rfind(L'{')).find(L"\"controlType\":\"Button\"") != std::wstring::npos);
+            return path;
+        }
+
+        static std::wstring Geometry(const RECT& rect)
+        {
+            return L",\"x\":" + std::to_wstring(rect.left) + L",\"y\":" + std::to_wstring(rect.top) +
+                L",\"w\":" + std::to_wstring(rect.right - rect.left) +
+                L",\"h\":" + std::to_wstring(rect.bottom - rect.top);
+        }
+
+        static std::wstring AppendMissingLeaf(std::wstring path, const std::wstring& geometry)
+        {
+            path.insert(path.rfind(L']'),
+                L",{\"controlType\":\"Menu\",\"position\":0,\"automationId\":\"contentAreaContextMenu\","
+                L"\"className\":\"MozillaDropShadowWindowClass\"" + geometry + L"}");
+            return path;
+        }
+
     public:
+        TEST_METHOD(MissingLeafWithEqualRecordedBoundsReturnsLiveParent)
+        {
+            EqualBoundsWindow testWindow;
+            RECT recordedRect{};
+            const auto parentPath = CaptureParentPath(testWindow, recordedRect);
+            const auto path = AppendMissingLeaf(parentPath, Geometry(recordedRect));
+            Assert::IsTrue(MoveWindow(testWindow.window, 300, 200, 160, 80, TRUE) != FALSE);
+            RECT expectedRect{};
+            Assert::IsTrue(GetWindowRect(GetDlgItem(testWindow.window, 101), &expectedRect) != FALSE);
+
+            FindUiByPath finder;
+            RECT rect{};
+            std::wstring state;
+            Assert::IsTrue(finder.FindElement(path, FALSE, rect, state) == S_OK);
+            Assert::IsTrue(EqualRect(&expectedRect, &rect) != FALSE);
+            Assert::IsTrue(state.find(L"Target depth=") != std::wstring::npos);
+            Assert::IsTrue(state.find(L"controlType=Button,automationId=101") != std::wstring::npos);
+            Assert::IsTrue(state.find(L"contentAreaContextMenu") == std::wstring::npos);
+        }
+
+        TEST_METHOD(ExistingLeafWithEqualBoundsStillReturnsLeaf)
+        {
+            EqualBoundsWindow testWindow;
+            RECT expectedRect{};
+            const auto path = CaptureParentPath(testWindow, expectedRect);
+            FindUiByPath finder;
+            RECT rect{};
+            std::wstring state;
+            Assert::IsTrue(finder.FindElement(path, FALSE, rect, state) == S_OK);
+            Assert::IsTrue(EqualRect(&expectedRect, &rect) != FALSE);
+            Assert::IsTrue(state.find(L"Target depth=") != std::wstring::npos);
+            Assert::IsTrue(state.find(L"controlType=Button,automationId=101") != std::wstring::npos);
+        }
+
+        TEST_METHOD(MissingLeafWithUnequalRecordedBoundsFails)
+        {
+            EqualBoundsWindow testWindow;
+            RECT recordedRect{};
+            const auto parentPath = CaptureParentPath(testWindow, recordedRect);
+            const RECT unequalRects[] = {
+                { recordedRect.left + 1, recordedRect.top, recordedRect.right + 1, recordedRect.bottom },
+                { recordedRect.left, recordedRect.top + 1, recordedRect.right, recordedRect.bottom + 1 },
+                { recordedRect.left, recordedRect.top, recordedRect.right + 1, recordedRect.bottom },
+                { recordedRect.left, recordedRect.top, recordedRect.right, recordedRect.bottom + 1 }
+            };
+            FindUiByPath finder;
+            for (const auto& unequalRect : unequalRects) {
+                RECT rect{ 1, 2, 3, 4 };
+                std::wstring state = L"previous state";
+                Assert::IsTrue(finder.FindElement(AppendMissingLeaf(parentPath, Geometry(unequalRect)),
+                    FALSE, rect, state) == E_FAIL);
+                Assert::IsTrue(IsRectEmpty(&rect) != FALSE);
+                Assert::IsTrue(state.empty());
+            }
+        }
+
+        TEST_METHOD(MissingLeafWithoutCompleteValidGeometryFails)
+        {
+            EqualBoundsWindow testWindow;
+            RECT recordedRect{};
+            const auto parentPath = CaptureParentPath(testWindow, recordedRect);
+            const auto geometry = Geometry(recordedRect);
+            const std::wstring invalidGeometry[] = {
+                L"", geometry.substr(0, geometry.rfind(L",\"h\":")),
+                L",\"x\":\"invalid\",\"y\":100,\"w\":160,\"h\":80",
+                L",\"x\":100,\"y\":100,\"w\":2147483648,\"h\":80"
+            };
+            FindUiByPath finder;
+            for (const auto& value : invalidGeometry) {
+                RECT rect{};
+                std::wstring state;
+                Assert::IsTrue(finder.FindElement(AppendMissingLeaf(parentPath, value), FALSE, rect, state) == E_FAIL);
+            }
+        }
+
+        TEST_METHOD(MissingIntermediateNodeDoesNotReturnEqualBoundsAncestor)
+        {
+            EqualBoundsWindow testWindow;
+            RECT recordedRect{};
+            const auto parentPath = CaptureParentPath(testWindow, recordedRect);
+            const auto path = AppendMissingLeaf(AppendMissingLeaf(parentPath, Geometry(recordedRect)), Geometry(recordedRect));
+            FindUiByPath finder;
+            RECT rect{};
+            std::wstring state;
+            Assert::IsTrue(finder.FindElement(path, FALSE, rect, state) == E_FAIL);
+        }
+
+        TEST_METHOD(MissingLeafWithMissingOrEmptyParentGeometryFails)
+        {
+            EqualBoundsWindow testWindow;
+            RECT recordedRect{};
+            const auto parentPath = CaptureParentPath(testWindow, recordedRect);
+            const auto geometryStart = parentPath.rfind(L",\"x\":");
+            const auto geometryEnd = parentPath.find(L",\"lx\":", geometryStart);
+            Assert::IsTrue(geometryStart != std::wstring::npos && geometryEnd != std::wstring::npos);
+            auto missingGeometryPath = parentPath;
+            missingGeometryPath.erase(geometryStart, geometryEnd - geometryStart);
+            auto emptyGeometryPath = parentPath;
+            const RECT emptyRect{};
+            emptyGeometryPath.replace(geometryStart, geometryEnd - geometryStart, Geometry(emptyRect));
+
+            FindUiByPath finder;
+            RECT rect{};
+            std::wstring state;
+            Assert::IsTrue(finder.FindElement(AppendMissingLeaf(missingGeometryPath, Geometry(recordedRect)),
+                FALSE, rect, state) == E_FAIL);
+            Assert::IsTrue(finder.FindElement(AppendMissingLeaf(emptyGeometryPath, Geometry(emptyRect)),
+                FALSE, rect, state) == E_FAIL);
+        }
+
+        TEST_METHOD(CancelledLookupDoesNotUseEqualBoundsParent)
+        {
+            EqualBoundsWindow testWindow;
+            RECT recordedRect{};
+            const auto parentPath = CaptureParentPath(testWindow, recordedRect);
+            const auto path = AppendMissingLeaf(parentPath, Geometry(recordedRect));
+            FindUiByPath finder;
+            RECT rect{ 1, 2, 3, 4 };
+            std::wstring state = L"previous state";
+            g_abortLocateUiByPath.store(true);
+            const auto result = finder.FindElement(path, FALSE, rect, state);
+            g_abortLocateUiByPath.store(false);
+            Assert::IsTrue(result == E_ABORT);
+            Assert::IsTrue(IsRectEmpty(&rect) != FALSE);
+            Assert::IsTrue(state.empty());
+        }
+
         TEST_METHOD(FindElementRejectsPathWithoutNodesAndClearsOutputs)
         {
             FindUiByPathWithoutAutomation finder;

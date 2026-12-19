@@ -195,6 +195,15 @@ std::vector<FindUiByPath::NodeSegment> FindUiByPath::ParseJson(const std::wstrin
         std::wstring lyStr = GetValue(L"ly");
         if (!lyStr.empty()) seg.ly = _wtoi(lyStr.c_str());
 
+        auto GetGeometryValue = [&](const std::wstring& key, int& value) {
+            std::wistringstream input(GetValue(key));
+            return static_cast<bool>(input >> value) && input.eof();
+            };
+        seg.hasGeometry = GetGeometryValue(L"x", seg.x) &&
+            GetGeometryValue(L"y", seg.y) &&
+            GetGeometryValue(L"w", seg.width) &&
+            GetGeometryValue(L"h", seg.height);
+
         if (!seg.controlTypeName.empty())
             segments.push_back(seg);
 
@@ -632,22 +641,35 @@ HRESULT FindUiByPath::FindElement(const std::wstring& nodePath, BOOL bFlash, REC
         }
         else {
             if (g_abortLocateUiByPath.load(std::memory_order_acquire)) return E_ABORT;
-            try {
-                SYSTEMTIME now;
-                ::GetLocalTime(&now);
-                wchar_t name[128];
-                swprintf_s(name, L"FindUiByPath_FailedSegment_%04d%02d%02d_%02d%02d.log",
-                    now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute);
-                std::wofstream logFile(name, std::ios::out | std::ios::app);
-                if (logFile.is_open()) {
-                    wchar_t timestamp[128];
-                    swprintf_s(timestamp, L"%04d-%02d-%02d %02d:%02d:%02d",
-                        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
-                    logFile << timestamp << L" - Failed segment index: " << m_lastFailedSegment << L"\r\n";
-                }
+            const auto& leaf = segments.back();
+            const auto& parent = segments[nextSegment - 1];
+            // Some providers omit a redundant leaf during playback; use its resolved parent.
+            if (nextSegment == segments.size() - 1 &&
+                parent.hasGeometry && leaf.hasGeometry &&
+                parent.width > 0 && parent.height > 0 &&
+                parent.x == leaf.x && parent.y == leaf.y &&
+                parent.width == leaf.width && parent.height == leaf.height) {
+                pCurrent = spLastMatch;
+                usedFallbackForLastMatch = true;
             }
-            catch (...) {}
-            return E_FAIL;
+            else {
+                try {
+                    SYSTEMTIME now;
+                    ::GetLocalTime(&now);
+                    wchar_t name[128];
+                    swprintf_s(name, L"FindUiByPath_FailedSegment_%04d%02d%02d_%02d%02d.log",
+                        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute);
+                    std::wofstream logFile(name, std::ios::out | std::ios::app);
+                    if (logFile.is_open()) {
+                        wchar_t timestamp[128];
+                        swprintf_s(timestamp, L"%04d-%02d-%02d %02d:%02d:%02d",
+                            now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+                        logFile << timestamp << L" - Failed segment index: " << m_lastFailedSegment << L"\r\n";
+                    }
+                }
+                catch (...) {}
+                return E_FAIL;
+            }
         }
     }
 

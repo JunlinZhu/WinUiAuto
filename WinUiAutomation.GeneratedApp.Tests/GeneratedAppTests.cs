@@ -93,6 +93,8 @@ public sealed class GeneratedAppTests
             MouseActions.Add(action);
 
         public void SendKeyboardInput(string text, bool capsLock, bool numLock, bool scrollLock) => KeyboardInputs++;
+        public void PerformDrag(UiRectangle bounds, int offsetX, int offsetY, UiDragGesture gesture) =>
+            MouseActions.Add(UiAction.Drag);
 
     }
 }

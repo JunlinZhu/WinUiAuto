@@ -61,6 +61,10 @@ public:
 UIAUTOLIB_CAPI void WINAPI Init();
 UIAUTOLIB_CAPI void WINAPI UnInit();
 
+struct UiDragPoint;
+UIAUTOLIB_CAPI HRESULT WINAPI DragTask(RECT rect, int offsetX, int offsetY,
+	const UiDragPoint* points, int count, int durationMilliseconds);
+
 // Returns the node descriptor for the UI element located at the given screen coordinates.
 // Set bLeafToRoot to true to walk from leaf to root, or false to walk from root to leaf.
 UIAUTOLIB_CAPI ULONG WINAPI CaptureUiPath(_In_ long left, _In_ long top, _In_ BOOL bLeafToRoot, _Out_writes_to_(nMaxCount, return) LPWSTR lpUiPath, _In_ int nMaxCount, _Out_ RECT* pRect);
@@ -68,6 +72,7 @@ UIAUTOLIB_CAPI ULONG WINAPI CaptureUiPath(_In_ long left, _In_ long top, _In_ BO
 // Locates a UI element by node path and optionally flashes it, returning its bounding rectangle and state JSON.
 UIAUTOLIB_CAPI ULONG WINAPI LocateUiByPath(_In_ LPWSTR lpUiPath, _In_ BOOL bFlash, _Out_ RECT * pRect, _Out_writes_to_(nMaxCount, return) LPWSTR lpTargetState, _In_ int nMaxCount);
 UIAUTOLIB_CAPI ULONG WINAPI AbortLocateUiByPath();
+UIAUTOLIB_CAPI void WINAPI ResetAbortLocateUiByPath();
 UIAUTOLIB_CAPI ULONG WINAPI FlashRect(_In_ RECT* pRect, int red, int green, int blue, int duration, int inflate);
 UIAUTOLIB_CAPI ULONG WINAPI InvokeElementAction(_In_ long left, _In_ long top);
 
