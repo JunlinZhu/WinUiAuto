@@ -520,12 +520,29 @@ public sealed class WinAppSelectorResolutionTests
         return new RecordedUiTask([window, root, leaf], EnumUiTaskName.LeftClick);
     }
 
+    [TestMethod]
+    public void PowerShellHarnessProvidesAnIsolatedFailFastWinAppApplication()
+    {
+        RunPowerShell("""
+            $ErrorActionPreference = 'Stop'
+            $command = Get-Command winapp -CommandType Application -ErrorAction Stop
+            if ($command.Path -ne (Join-Path $PSScriptRoot 'winapp.cmd')) { throw 'Resolved an installed winapp instead of the test stub' }
+            & $command.Path
+            if ($LASTEXITCODE -ne 99) { throw 'Unmocked winapp calls must fail' }
+            """);
+    }
+
     private static void RunPowerShell(string script)
     {
-        string path = Path.Combine(Path.GetTempPath(), "WinAppSelectorTest-" + Guid.NewGuid().ToString("N") + ".ps1");
+        string directory = Path.Combine(Path.GetTempPath(), "WinAppSelectorTest-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(directory, "test.ps1");
+        string application = Path.Combine(directory, "winapp.cmd");
+        Directory.CreateDirectory(directory);
         try
         {
-            File.WriteAllText(path, script);
+            // Preserve the generated Application preflight; function mocks handle all UI commands.
+            File.WriteAllText(application, "@echo off\r\nexit /b 99\r\n");
+            File.WriteAllText(path, "$env:PATH = $PSScriptRoot\n" + script);
             var info = new ProcessStartInfo("pwsh") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-File", path })
                 info.ArgumentList.Add(argument);
@@ -542,6 +559,8 @@ public sealed class WinAppSelectorResolutionTests
         finally
         {
             File.Delete(path);
+            File.Delete(application);
+            Directory.Delete(directory);
         }
     }
 }
