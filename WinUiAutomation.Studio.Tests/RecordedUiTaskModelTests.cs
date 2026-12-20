@@ -31,7 +31,7 @@ public sealed class RecordedUiTaskModelTests
     }
 
     [TestMethod]
-    public void GetJsonCanRemoveEachIdentityAttribute()
+    public void GetJsonPreservesIdentityAttributesAndSendsOmitMask()
     {
         RecordedUiTask task = CreateTask();
 
@@ -39,10 +39,60 @@ public sealed class RecordedUiTaskModelTests
             removeName: true, removeClassName: true, removeAutoId: true));
         JsonElement leaf = document.RootElement[1];
 
-        Assert.IsFalse(leaf.TryGetProperty("name", out _));
-        Assert.IsFalse(leaf.TryGetProperty("className", out _));
-        Assert.IsFalse(leaf.TryGetProperty("automationId", out _));
+        Assert.AreEqual("Save", leaf.GetProperty("name").GetString());
+        Assert.AreEqual("ButtonClass", leaf.GetProperty("className").GetString());
+        Assert.AreEqual("saveButton", leaf.GetProperty("automationId").GetString());
+        Assert.AreEqual(7, leaf.GetProperty("omit").GetInt32());
         Assert.AreEqual(10, leaf.GetProperty("x").GetInt32());
+    }
+
+    [TestMethod]
+    public void LoadedOmitMaskSurvivesSerializationPlaybackAndAdditionalSelections()
+    {
+        const string path = "[{\"controlType\":\"Pane\"},{\"controlType\":\"Button\",\"name\":\"Save\",\"omit\":1}]";
+        RecordedUiTask task = CreateTask();
+        task.UpdateJson(path);
+
+        using JsonDocument playback = JsonDocument.Parse(task.ToAutomationTask(false).NodePath!);
+        Assert.AreEqual(1, playback.RootElement[1].GetProperty("omit").GetInt32());
+        using JsonDocument generated = JsonDocument.Parse(task.CreateCSCode(0, 0, false, true).Split("\"\"\"")[1].Trim());
+        Assert.AreEqual(3, generated.RootElement[1].GetProperty("omit").GetInt32());
+        Assert.AreEqual("Save", generated.RootElement[1].GetProperty("name").GetString());
+        UiTreeNode node = RecordedUiTask.ParseNodeString("{\"controlType\":\"Button\",\"omit\":5}");
+        using JsonDocument tree = JsonDocument.Parse(JsonSerializer.Serialize(node));
+        Assert.AreEqual(5, tree.RootElement.GetProperty("omit").GetInt32());
+    }
+
+    [TestMethod]
+    public void SkillRoundTripPreservesOmitMetadataAndRecordedIdentityValues()
+    {
+        var originalTasks = RecordedUiTask.s_listRecordedUi.ToArray();
+        var originalNodes = UiTreeNode.s_uiTreeNodes.ToArray();
+        string file = Path.Combine(Path.GetTempPath(), $"omit-{Guid.NewGuid():N}.winui-skill.json");
+        try
+        {
+            RecordedUiTask.s_listRecordedUi.Clear();
+            UiTreeNode.s_uiTreeNodes.Clear();
+            RecordedUiTask.s_listRecordedUi.Add(CreateTask());
+            File.WriteAllText(file, RecordedUiTask.GetSkillJson(removeName: true, removeAutoId: true));
+            RecordedUiTask.ReadRecordedUiTask(file);
+
+            RecordedUiTask loaded = RecordedUiTask.s_listRecordedUi.Single();
+            using JsonDocument playback = JsonDocument.Parse(loaded.ToAutomationTask(false).NodePath!);
+            JsonElement leaf = playback.RootElement[1];
+            Assert.AreEqual(5, leaf.GetProperty("omit").GetInt32());
+            Assert.AreEqual("Save", leaf.GetProperty("name").GetString());
+            Assert.AreEqual("ButtonClass", leaf.GetProperty("className").GetString());
+            Assert.AreEqual("saveButton", leaf.GetProperty("automationId").GetString());
+        }
+        finally
+        {
+            File.Delete(file);
+            RecordedUiTask.s_listRecordedUi.Clear();
+            RecordedUiTask.s_listRecordedUi.AddRange(originalTasks);
+            UiTreeNode.s_uiTreeNodes.Clear();
+            UiTreeNode.s_uiTreeNodes.AddRange(originalNodes);
+        }
     }
 
     [TestMethod]

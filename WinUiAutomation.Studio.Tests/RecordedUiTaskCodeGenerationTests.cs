@@ -108,7 +108,7 @@ public sealed class RecordedUiTaskCodeGenerationTests
     [DataRow(true, false, true)]
     [DataRow(false, true, true)]
     [DataRow(true, true, true)]
-    public void GeneratedNodePathOmitsOnlySelectedFieldsWithoutChangingRecording(
+    public void GeneratedNodePathPreservesFieldsAndSendsSelectedOmissionsWithoutChangingRecording(
         bool removeName, bool removeClassName, bool removeAutoId)
     {
         RecordedUiTask task = CreateMouseTask(EnumUiTaskName.LeftClick);
@@ -119,21 +119,19 @@ public sealed class RecordedUiTaskCodeGenerationTests
 
         using JsonDocument original = JsonDocument.Parse(originalJson);
         using JsonDocument generated = JsonDocument.Parse(code.Split("\"\"\"")[1].Trim());
+        using JsonDocument playback = JsonDocument.Parse(task.ToAutomationTask(removeName, removeClassName, removeAutoId).NodePath!);
+        int omit = (removeName ? 1 : 0) | (removeClassName ? 2 : 0) | (removeAutoId ? 4 : 0);
+        Assert.AreEqual(generated.RootElement.GetRawText(), playback.RootElement.GetRawText());
         Assert.AreEqual(2, generated.RootElement.GetArrayLength());
         for (int i = 0; i < original.RootElement.GetArrayLength(); i++)
         {
             JsonElement node = generated.RootElement[i];
-            Assert.AreEqual(original.RootElement[i].EnumerateObject().Count(), node.EnumerateObject().Count());
+            Assert.AreEqual(original.RootElement[i].EnumerateObject().Count() + (omit == 0 ? 0 : 1), node.EnumerateObject().Count());
+            if (omit == 0) Assert.IsFalse(node.TryGetProperty("omit", out _));
+            else Assert.AreEqual(omit, node.GetProperty("omit").GetInt32());
             foreach (JsonProperty property in original.RootElement[i].EnumerateObject())
             {
-                bool omit = property.Name switch
-                {
-                    "name" => removeName,
-                    "className" => removeClassName,
-                    "automationId" => removeAutoId,
-                    _ => false
-                };
-                Assert.AreEqual(omit ? "\"\"" : property.Value.GetRawText(),
+                Assert.AreEqual(property.Value.GetRawText(),
                     node.GetProperty(property.Name).GetRawText(), $"Node {i}, field {property.Name}");
             }
         }

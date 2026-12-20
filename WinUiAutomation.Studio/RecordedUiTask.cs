@@ -216,18 +216,17 @@ namespace WinUiAutomation.Studio
             return AutomationSkillJson.Serialize(AutomationSkill.FromSequence(sequence));
         }
 
-        private static void WriteNode(Utf8JsonWriter writer, UiTreeNode node, bool removeName = false, bool removeClassName = false, bool removeAutoId = false, bool emptyRemovedFields = false)
+        private static void WriteNode(Utf8JsonWriter writer, UiTreeNode node, bool removeName = false, bool removeClassName = false, bool removeAutoId = false)
         {
             writer.WriteStartObject();
             writer.WriteString("controlType", node.Tag ?? string.Empty);
             writer.WriteNumber("position", node.Position);
 
-            if (removeAutoId && emptyRemovedFields) writer.WriteString("automationId", string.Empty);
-            else if (!removeAutoId && !string.IsNullOrEmpty(node.AutomationId)) writer.WriteString("automationId", node.AutomationId);
-            if (removeClassName && emptyRemovedFields) writer.WriteString("className", string.Empty);
-            else if (!removeClassName && !string.IsNullOrEmpty(node.ClassName)) writer.WriteString("className", node.ClassName);
-            if (removeName && emptyRemovedFields) writer.WriteString("name", string.Empty);
-            else if (!removeName && !string.IsNullOrEmpty(node.Name)) writer.WriteString("name", node.Name);
+            int omit = node.Omit | (removeName ? 1 : 0) | (removeClassName ? 2 : 0) | (removeAutoId ? 4 : 0);
+            if (omit != 0) writer.WriteNumber("omit", omit);
+            if (!string.IsNullOrEmpty(node.AutomationId)) writer.WriteString("automationId", node.AutomationId);
+            if (!string.IsNullOrEmpty(node.ClassName)) writer.WriteString("className", node.ClassName);
+            if (!string.IsNullOrEmpty(node.Name)) writer.WriteString("name", node.Name);
             if (!string.IsNullOrEmpty(node.FullDescription)) writer.WriteString("fullDescription", node.FullDescription);
             if (!string.IsNullOrEmpty(node.ExpandCollapseState)) writer.WriteString("expandCollapseState", node.ExpandCollapseState);
             if (!string.IsNullOrEmpty(node.ItemType)) writer.WriteString("itemType", node.ItemType);
@@ -519,6 +518,13 @@ namespace WinUiAutomation.Studio
             if (el.TryGetProperty("position", out var p) && p.ValueKind == JsonValueKind.Number)
                 node.Position = p.GetInt32();
 
+            if (el.TryGetProperty("omit", out var omit))
+            {
+                if (omit.ValueKind != JsonValueKind.Number || !omit.TryGetInt32(out int fields) || fields < 0 || fields > 7)
+                    throw new JsonException("Node path omit must be a bitmask from 0 to 7.");
+                node.Omit = fields;
+            }
+
             if (el.TryGetProperty("automationId", out v) && v.ValueKind == JsonValueKind.String)
                 node.AutomationId = v.GetString();
             if (el.TryGetProperty("className", out v) && v.ValueKind == JsonValueKind.String)
@@ -561,7 +567,7 @@ namespace WinUiAutomation.Studio
             return new UiTreeNode(null);
         }
 
-        private static string SerializePathNodes(List<UiTreeNode> nodes, bool removeName = false, bool removeClassName = false, bool removeAutoId = false, bool emptyRemovedFields = false)
+        private static string SerializePathNodes(List<UiTreeNode> nodes, bool removeName = false, bool removeClassName = false, bool removeAutoId = false)
         {
             if (nodes == null || nodes.Count == 0) return "[]";
 
@@ -573,7 +579,7 @@ namespace WinUiAutomation.Studio
                     foreach (var n in nodes)
                     {
                         if (n == null) continue;
-                        WriteNode(writer, n, removeName, removeClassName, removeAutoId, emptyRemovedFields);
+                        WriteNode(writer, n, removeName, removeClassName, removeAutoId);
                     }
                     writer.WriteEndArray();
                     writer.Flush();
@@ -679,9 +685,7 @@ namespace WinUiAutomation.Studio
             string actionName = this.UiTaskName == EnumUiTaskName.LeftDblClick ? "LeftDoubleClick" : this.UiTaskName.ToString();
 
             sb.AppendLine($"string {jsonVariable} = \"\"\"");
-            string json = removeName || removeClassName || removeAutoId
-                ? SerializePathNodes(_pathNodes, removeName, removeClassName, removeAutoId, emptyRemovedFields: true)
-                : GetJson();
+            string json = GetJson(removeName, removeClassName, removeAutoId);
             foreach (var line in json.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 sb.AppendLine(line.Trim());

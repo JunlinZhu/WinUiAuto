@@ -59,9 +59,20 @@ namespace UiAutoLibTests
 
         HWND window = nullptr;
 
+        HWND AddSecondButton()
+        {
+            return reinterpret_cast<HWND>(SendMessageW(window, WM_APP, 0, 0));
+        }
+
     private:
         static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
         {
+            if (message == WM_APP) {
+                MoveWindow(GetDlgItem(window, 101), 0, 0, 80, 80, TRUE);
+                return reinterpret_cast<LRESULT>(CreateWindowExW(0, L"BUTTON", L"Preferred target",
+                    WS_CHILD | WS_VISIBLE, 80, 0, 80, 80, window, reinterpret_cast<HMENU>(102),
+                    GetModuleHandleW(nullptr), nullptr));
+            }
             if (message == WM_DESTROY) {
                 PostQuitMessage(0);
                 return 0;
@@ -218,6 +229,89 @@ namespace UiAutoLibTests
         }
 
     public:
+        TEST_METHOD(OmitFlagsPreferStrictTargetOverRecordedPositionForEveryCombination)
+        {
+            EqualBoundsWindow testWindow;
+            RECT expected{};
+            const auto captured = CaptureParentPath(testWindow, expected);
+            const HWND target = testWindow.AddSecondButton();
+            Assert::IsNotNull(target);
+            Assert::IsTrue(GetWindowRect(target, &expected) != FALSE);
+            FindUiByPath finder;
+            for (int omit = 0; omit <= 7; ++omit) {
+                const auto path = captured.substr(0, captured.rfind(L'{')) +
+                    L"{\"controlType\":\"Button\",\"position\":1,\"name\":\"Preferred target\","
+                    L"\"className\":\"Button\",\"automationId\":\"102\",\"omit\":" + std::to_wstring(omit) + L"}]";
+                RECT rect{};
+                std::wstring state;
+                Assert::IsTrue(finder.FindElement(path, FALSE, rect, state) == S_OK);
+                Assert::IsTrue(EqualRect(&expected, &rect) != FALSE);
+                Assert::IsTrue(state.find(L"controlType=Button,automationId=102") != std::wstring::npos);
+            }
+        }
+
+        TEST_METHOD(OmitFlagsRelaxSelectedFieldsCumulativelyInNameClassIdOrder)
+        {
+            EqualBoundsWindow testWindow;
+            RECT expected{};
+            const auto captured = CaptureParentPath(testWindow, expected);
+            const HWND target = testWindow.AddSecondButton();
+            Assert::IsNotNull(target);
+            Assert::IsTrue(GetWindowRect(target, &expected) != FALSE);
+            const std::wstring leaves[] = {
+                L"\"name\":\"Stale\",\"className\":\"Button\",\"automationId\":\"102\",\"omit\":1",
+                L"\"name\":\"Stale\",\"className\":\"Stale\",\"automationId\":\"102\",\"omit\":3",
+                L"\"name\":\"Stale\",\"className\":\"Stale\",\"automationId\":\"Stale\",\"omit\":7",
+                L"\"name\":\"Preferred target\",\"className\":\"Stale\",\"automationId\":\"102\",\"omit\":2",
+                L"\"name\":\"Preferred target\",\"className\":\"Button\",\"automationId\":\"Stale\",\"omit\":4",
+                // Class-first would select button 101 by name; name-first selects position 2.
+                L"\"name\":\"Equal bounds target\",\"className\":\"Stale\",\"omit\":3",
+                // Id-first would select button 101 by name; name-first preserves id 102.
+                L"\"name\":\"Equal bounds target\",\"className\":\"Button\",\"automationId\":\"102\",\"omit\":5"
+            };
+            FindUiByPath finder;
+            for (const auto& leaf : leaves) {
+                const auto path = captured.substr(0, captured.rfind(L'{')) +
+                    L"{\"controlType\":\"Button\",\"position\":2," + leaf + L"}]";
+                RECT rect{};
+                std::wstring state;
+                Assert::IsTrue(finder.FindElement(path, FALSE, rect, state) == S_OK);
+                Assert::IsTrue(EqualRect(&expected, &rect) != FALSE);
+            }
+        }
+
+        TEST_METHOD(OmitFlagsNeverRelaxUncheckedFieldsOrLeakIntoNextLookup)
+        {
+            EqualBoundsWindow testWindow;
+            RECT expected{};
+            const auto captured = CaptureParentPath(testWindow, expected);
+            const auto path = captured.substr(0, captured.rfind(L'{')) +
+                L"{\"controlType\":\"Button\",\"position\":1,\"name\":\"Stale\","
+                L"\"className\":\"Stale\",\"automationId\":\"101\",\"omit\":1}]";
+            FindUiByPath finder;
+            RECT rect{ 1, 2, 3, 4 };
+            std::wstring state = L"previous";
+            Assert::IsTrue(finder.FindElement(path, FALSE, rect, state) == E_FAIL);
+            Assert::IsTrue(IsRectEmpty(&rect) != FALSE);
+            Assert::IsTrue(state.empty());
+            Assert::IsTrue(finder.FindElement(captured, FALSE, rect, state) == S_OK);
+            Assert::IsTrue(EqualRect(&expected, &rect) != FALSE);
+        }
+
+        TEST_METHOD(InvalidOmitMasksAreRejected)
+        {
+            FindUiByPathWithoutAutomation finder;
+            const std::wstring values[] = { L"-1", L"8", L"1.5", L"invalid", L"2147483648" };
+            for (const auto& value : values) {
+                RECT rect{ 1, 2, 3, 4 };
+                std::wstring state = L"previous";
+                Assert::IsTrue(finder.FindElement(L"[{\"controlType\":\"Pane\",\"omit\":" + value + L"}]",
+                    FALSE, rect, state) == E_INVALIDARG);
+                Assert::IsTrue(IsRectEmpty(&rect) != FALSE);
+                Assert::IsTrue(state.empty());
+            }
+        }
+
         TEST_METHOD(MissingLeafWithEqualRecordedBoundsReturnsLiveParent)
         {
             EqualBoundsWindow testWindow;

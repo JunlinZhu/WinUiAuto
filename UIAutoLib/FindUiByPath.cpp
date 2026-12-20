@@ -187,6 +187,12 @@ std::vector<FindUiByPath::NodeSegment> FindUiByPath::ParseJson(const std::wstrin
         seg.automationId = DecodeJsonValue(GetValue(L"automationId"));
         seg.className = DecodeJsonValue(GetValue(L"className"));
         seg.name = DecodeJsonValue(GetValue(L"name"));
+        const auto omit = GetValue(L"omit");
+        if (!omit.empty()) {
+            std::wistringstream input(omit);
+            if (!(input >> seg.omit) || !input.eof() || seg.omit < 0 || seg.omit > 7)
+                return {};
+        }
         std::wstring posStr = GetValue(L"position");
         if (!posStr.empty()) seg.position = _wtoi(posStr.c_str());
 
@@ -428,7 +434,7 @@ std::vector<ComPtr<IUIAutomationElement>> FindUiByPath::FindMatchingChildren(
         pChild = pNext;
     }
 
-    if (!fallbackToPosMatch &&
+    if (!m_strictAttributeMatching && !fallbackToPosMatch &&
         exactMatches.empty() &&
         attributeMatches.empty() &&
         childrenWithIdentityMatch == 1 &&
@@ -581,6 +587,8 @@ bool FindUiByPath::ResolveNodePath(
             return true;
     }
 
+    if (m_strictAttributeMatching) return false;
+
     auto fallbackCandidates = FindMatchingChildren(TRUE, pParent, segments[index], isLeafSegment);
     for (auto& cand : fallbackCandidates) {
         bool alreadyTested = false;
@@ -614,6 +622,8 @@ HRESULT FindUiByPath::FindElement(const std::wstring& nodePath, BOOL bFlash, REC
     HRESULT hr = S_OK;
     std::vector<NodeSegment> segments = ParseJson(nodePath);
     if (segments.empty()) return E_INVALIDARG;
+    m_strictAttributeMatching = std::any_of(segments.begin(), segments.end(),
+        [](const NodeSegment& segment) { return segment.omit != 0; });
     if (!m_pUIA6 || !m_pRawWalker) return E_POINTER;
 
     ComPtr<IUIAutomationElement> pRoot;
@@ -630,12 +640,47 @@ HRESULT FindUiByPath::FindElement(const std::wstring& nodePath, BOOL bFlash, REC
         return E_ABORT;
     }
 
-    if (!ResolveNodePath(pRoot.Get(), segments, 1, false, pCurrent, usedFallbackForLastMatch, spLastMatch, nextSegment)) {
+    auto Resolve = [&]() {
+        if (!m_strictAttributeMatching)
+            return ResolveNodePath(pRoot.Get(), segments, 1, false, pCurrent, usedFallbackForLastMatch, spLastMatch, nextSegment);
+
+        // Exhaust the complete path at each strength before relaxing selected attributes.
+        for (int stage = 0; stage <= 3; ++stage) {
+            bool changed = stage == 0;
+            for (auto& segment : segments) {
+                if (stage == 1 && (segment.omit & 1) && !segment.name.empty()) {
+                    segment.name.clear();
+                    changed = true;
+                }
+                if (stage == 2 && (segment.omit & 2) && !segment.className.empty()) {
+                    segment.className.clear();
+                    changed = true;
+                }
+                if (stage == 3 && (segment.omit & 4) && !segment.automationId.empty()) {
+                    segment.automationId.clear();
+                    changed = true;
+                }
+            }
+            if (!changed) continue;
+            if (g_abortLocateUiByPath.load(std::memory_order_acquire)) return false;
+            spLastMatch = pRoot;
+            nextSegment = 1;
+            if (ResolveNodePath(pRoot.Get(), segments, 1, stage != 0, pCurrent,
+                usedFallbackForLastMatch, spLastMatch, nextSegment)) return true;
+            if (FindLeafByDescendantSearch(spLastMatch.Get(), segments, nextSegment, pCurrent)) {
+                usedFallbackForLastMatch = true;
+                return true;
+            }
+        }
+        return false;
+        };
+
+    if (!Resolve()) {
         if (g_abortLocateUiByPath.load(std::memory_order_acquire)) return E_ABORT;
 
         m_lastFailedSegment = nextSegment;
         ComPtr<IUIAutomationElement> descendantMatch;
-        if (FindLeafByDescendantSearch(spLastMatch.Get(), segments, nextSegment, descendantMatch)) {
+        if (!m_strictAttributeMatching && FindLeafByDescendantSearch(spLastMatch.Get(), segments, nextSegment, descendantMatch)) {
             pCurrent = descendantMatch;
             usedFallbackForLastMatch = true;
         }
@@ -644,7 +689,7 @@ HRESULT FindUiByPath::FindElement(const std::wstring& nodePath, BOOL bFlash, REC
             const auto& leaf = segments.back();
             const auto& parent = segments[nextSegment - 1];
             // Some providers omit a redundant leaf during playback; use its resolved parent.
-            if (nextSegment == segments.size() - 1 &&
+            if (!m_strictAttributeMatching && nextSegment == segments.size() - 1 &&
                 parent.hasGeometry && leaf.hasGeometry &&
                 parent.width > 0 && parent.height > 0 &&
                 parent.x == leaf.x && parent.y == leaf.y &&

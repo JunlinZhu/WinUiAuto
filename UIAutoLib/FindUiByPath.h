@@ -16,6 +16,7 @@ private:
         std::wstring className;
         std::wstring name;
         std::wstring itemType;
+        int omit = 0;
         int position = 0;
         int lx = 0;
         int ly = 0;
@@ -33,4 +34,5 @@ private:
     bool ResolveNodePath(IUIAutomationElement* pParent, const std::vector<NodeSegment>& segments, size_t index, bool arrivedViaFallback, ComPtr<IUIAutomationElement>& outElement, bool& outUsedFallback, ComPtr<IUIAutomationElement>& outLastMatch, size_t& outNextSegment);
     bool FindLeafByDescendantSearch(IUIAutomationElement* pParent, const std::vector<NodeSegment>& segments, size_t firstSegment, ComPtr<IUIAutomationElement>& outElement);
     size_t m_lastFailedSegment = SIZE_MAX;
+    bool m_strictAttributeMatching = false;
 };
