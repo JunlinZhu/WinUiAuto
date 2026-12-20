@@ -47,8 +47,9 @@ public sealed class CSharpProjectExporterTests
         string method = CSharpProjectExporter.GenerateMethod(new[] { task }, true, true, true);
 
         StringAssert.Contains(method, MainWindow.IndentCodeBlock(task.CreateCSCode(0, 0, true, true, true), "\t"));
-        Assert.IsFalse(method.Contains("saveButton", StringComparison.Ordinal));
-        Assert.IsFalse(method.Contains("ButtonClass", StringComparison.Ordinal));
+        StringAssert.Contains(method, "saveButton");
+        StringAssert.Contains(method, "ButtonClass");
+        StringAssert.Contains(method, "\"omit\":7");
         Assert.AreEqual(original, task.GetJson());
     }
 

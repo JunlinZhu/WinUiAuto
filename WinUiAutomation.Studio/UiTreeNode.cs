@@ -37,6 +37,7 @@ namespace WinUiAutomation.Studio
             // Always present (matches WriteNode)
             writer.WriteString("controlType", node.Tag ?? string.Empty);
             writer.WriteNumber("position", node.Position);
+            if (node.Omit != 0) writer.WriteNumber("omit", node.Omit);
 
             // Omitted when null or empty
             if (!string.IsNullOrEmpty(node.AutomationId)) writer.WriteString("automationId", node.AutomationId);
@@ -87,6 +88,7 @@ namespace WinUiAutomation.Studio
         public string ClassName { get; set; }
         public string Name { get; set; }
         public string AutomationId { get; set; }
+        public int Omit { get; set; }
         public string Left { get; set; }
         public string Top { get; set; }
         public string Width { get; set; }

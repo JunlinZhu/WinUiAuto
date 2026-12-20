@@ -33,8 +33,14 @@ runtimes just to record.
 	 to the clipboard. Opening the project does not run the automation.
 
 Before clicking **C#**, optionally check **Name**, **Class**, or **AutoID** under
-**Selector fields to omit** to set those fields to empty strings in every
-generated node path. Unchecked fields and the original recording are preserved.
+**Selector fields to omit** to allow native lookup to relax those fields only
+after a strict match fails. Playback, skill export, and generated C# preserve the
+recorded values and send an `omit` bitmask on each path node (`1` = Name,
+`2` = ClassName, `4` = AutomationId). Native lookup retries the complete path,
+cumulatively ignoring selected fields in that order; unchecked fields remain
+required. Paths without `omit` retain their existing matching behavior. The
+original recording is unchanged. WinApp script export still omits selected fields
+because it does not use the native locator.
 
 **Playback and generated code send real mouse and keyboard input.** Review the
 tasks before running them, and do not interact with the desktop during playback.
@@ -58,13 +64,13 @@ source as shown below. Existing project or `Program.cs` files are not overwritte
 
 Alternatively, use the supplied starter template and paste the copied method:
 The package includes an x64 app template; no repository checkout or C++ build is
-required. Commands below use PowerShell. Replace `C:\Downloads` and `0.1.1` with
+required. Commands below use PowerShell. Replace `C:\Downloads` and `0.1.4` with
 your package folder and version.
 
 1. Install the template from the same package used for recording:
 
    ```powershell
-   dotnet new install C:\Downloads\UiAutomation.Windows.0.1.1.nupkg
+   dotnet new install C:\Downloads\UiAutomation.Windows.0.1.4.nupkg
    ```
 
 	  For NuGet.org instead, use `dotnet new install UiAutomation.Windows` to install
