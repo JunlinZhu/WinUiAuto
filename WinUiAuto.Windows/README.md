@@ -64,13 +64,13 @@ source as shown below. Existing project or `Program.cs` files are not overwritte
 
 Alternatively, use the supplied starter template and paste the copied method:
 The package includes an x64 app template; no repository checkout or C++ build is
-required. Commands below use PowerShell. Replace `C:\Downloads` and `0.1.1` with
+required. Commands below use PowerShell. Replace `C:\Downloads` and `0.1.4` with
 your package folder and version.
 
 1. Install the template from the same package used for recording:
 
    ```powershell
-   dotnet new install C:\Downloads\UiAutomation.Windows.0.1.1.nupkg
+   dotnet new install C:\Downloads\UiAutomation.Windows.0.1.4.nupkg
    ```
 
 	  For NuGet.org instead, use `dotnet new install UiAutomation.Windows` to install
