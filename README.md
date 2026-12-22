@@ -67,6 +67,12 @@ dotnet run --project .\WinUiAutomation.GeneratedApp.csproj -c Release
 
 The Search/Copilot targets depend on the Windows version and installed apps, so verify or update the recorded paths on the machine where the automation will run. Review generated code before running: it sends real mouse and keyboard input.
 
+Generated C# executes mouse, drag, and keyboard tasks without sleeping for recorded gaps. Only lookup retries wait one second between attempts; no cumulative recorded-time scheduler is used. Rebuild and restart Studio after updating the generator, then regenerate the C# code; previously exported code is not updated automatically.
+
+Mouse-wheel tasks do not locate an element: they reuse the last successfully located target's bounds, matching runtime playback. If no target precedes the wheel task, they use default bounds. This avoids passing an empty recorded path (`[]`) to native lookup, which rejects it with HRESULT `0x80070057`.
+
+If an element is not found or lookup throws `UiAutomationException`, generated C# retries its lookup up to seven times after the initial attempt (eight attempts total), waiting one second before each retry. Lookup exceptions and retries are logged. It stops retrying as soon as the element is found and stops playback if all attempts return unsuccessful results. An exception on the final attempt propagates, as do unrelated exceptions on any attempt.
+
 ### 2. Save an automation skill and use it in an AI workflow
 
 Studio's **Skill** button loads or saves versioned automation-skill JSON (`.winui-skill.json`), not a Markdown `SKILL.md` file. The JSON is the executable recording that the repository's runtime and MCP server understand.

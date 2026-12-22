@@ -104,7 +104,7 @@ namespace WinUiAutomation.Studio
                 var tasks = new List<AutomationTask>(recordedTasks.Count);
                 foreach (RecordedUiTask task in recordedTasks)
                 {
-                    tasks.Add(task.ToAutomationTask(MainWindow.s_removeName, MainWindow.s_removeClassName, MainWindow.s_removeAutoId));
+                    tasks.Add(task.ToAutomationTask(MainWindow.OmitName, MainWindow.OmitClassName, MainWindow.OmitAutoId));
                 }
 
                 IProgress<PlaybackProgress> progress = MainWindow.s_mainWin == null

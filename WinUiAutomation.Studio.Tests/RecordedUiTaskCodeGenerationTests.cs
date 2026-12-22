@@ -25,6 +25,7 @@ public sealed class RecordedUiTaskCodeGenerationTests
         string program = CSharpProjectExporter.GenerateProgram(CSharpProjectExporter.GenerateMethod(new[] { task }));
 
         StringAssert.Contains(program, "automation.PerformDrag(located0.Bounds, 4, 5, new UiDragGesture");
+        StringAssert.Contains(program, "UiLocateResult located0 = LocateWithRetry(json0);");
         StringAssert.Contains(program, "DurationMilliseconds = 2300,");
         StringAssert.Contains(program, "new(10, 80, 100),");
         StringAssert.Contains(program, "new(20, 460, 300),");
@@ -48,10 +49,13 @@ public sealed class RecordedUiTaskCodeGenerationTests
     }
 
     [TestMethod]
-    public void MouseTaskEmitsLocateActionFailureAndRecordedDelay()
+    [DataRow(1)]
+    [DataRow(250)]
+    [DataRow(2000)]
+    public void MouseTaskEmitsLocateActionAndFailureWithoutRecordedDelay(int gap)
     {
         RecordedUiTask task = CreateMouseTask(EnumUiTaskName.LeftClick);
-        task.RecordedGapMs = 250;
+        task.RecordedGapMs = gap;
         task.LeftLocal = 4;
         task.TopLocal = 5;
         task.DeltaX = 6;
@@ -59,15 +63,23 @@ public sealed class RecordedUiTaskCodeGenerationTests
 
         string code = task.CreateCSCode(1, 0);
 
-        StringAssert.Contains(code, "sleep(250);");
-        StringAssert.Contains(code, "automation.Locate(json1, new UiLocateOptions { Flash = true });");
+        Assert.IsFalse(code.Contains("sleep(", StringComparison.Ordinal));
+        StringAssert.Contains(code, "UiLocateResult located1 = LocateWithRetry(json1);");
+        Assert.AreEqual(1, code.Split("LocateWithRetry(json1);").Length - 1);
         StringAssert.Contains(code, "automation.PerformMouseAction(UiAction.LeftClick, located1.Bounds, 4, 5, 6, 7);");
         StringAssert.Contains(code, "Console.WriteLine($\"Failed to find element {json1}\");");
         StringAssert.Contains(code, "return;");
+        Assert.IsTrue(code.IndexOf("LocateWithRetry", StringComparison.Ordinal) <
+            code.IndexOf("automation.PerformMouseAction", StringComparison.Ordinal));
+        Assert.IsFalse(code.Contains("WaitForRecordedTime", StringComparison.Ordinal));
     }
 
     [TestMethod]
-    public void KeyboardTaskEmitsInputWithoutLocateOrMouseAction()
+    [DataRow(0)]
+    [DataRow(-1)]
+    [DataRow(100)]
+    [DataRow(3064)]
+    public void KeyboardTaskEmitsInputWithoutLocateMouseActionOrRecordedDelay(int gap)
     {
         var task = new RecordedUiTask(
             EnumUiTaskName.KeyboardInput,
@@ -76,15 +88,17 @@ public sealed class RecordedUiTaskCodeGenerationTests
             scrollLock: false,
             numLock: true)
         {
-            RecordedGapMs = 100
+            RecordedGapMs = gap
         };
 
         string code = task.CreateCSCode(1, 0);
 
-        StringAssert.Contains(code, "sleep(100);");
+        Assert.IsFalse(code.Contains("sleep(", StringComparison.Ordinal));
         StringAssert.Contains(code, "automation.SendKeyboardInput(\"AQID\", true, true, false);");
         Assert.IsFalse(code.Contains("automation.Locate", StringComparison.Ordinal));
+        Assert.IsFalse(code.Contains("LocateWithRetry", StringComparison.Ordinal));
         Assert.IsFalse(code.Contains("PerformMouseAction", StringComparison.Ordinal));
+        Assert.IsFalse(code.Contains("retry", StringComparison.Ordinal));
     }
 
     [TestMethod]
@@ -95,8 +109,22 @@ public sealed class RecordedUiTaskCodeGenerationTests
 
         string code = task.CreateCSCode(0, 0);
 
-        Assert.IsFalse(code.Contains("sleep(500);", StringComparison.Ordinal));
+        Assert.IsFalse(code.Contains("sleep(", StringComparison.Ordinal));
         StringAssert.Contains(code, "automation.PerformMouseAction(UiAction.RightClick");
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(-1)]
+    public void NonPositiveGapDoesNotEmitSleep(int gap)
+    {
+        RecordedUiTask task = CreateMouseTask(EnumUiTaskName.LeftClick);
+        task.RecordedGapMs = gap;
+
+        string code = task.CreateCSCode(1, 0);
+
+        Assert.IsFalse(code.Contains("sleep(", StringComparison.Ordinal));
+        StringAssert.Contains(code, "LocateWithRetry(json1);");
     }
 
     [TestMethod]
@@ -158,6 +186,35 @@ public sealed class RecordedUiTaskCodeGenerationTests
         var task = new RecordedUiTask(EnumUiTaskName.KeyboardInput, "AQID", true, false, true);
 
         Assert.AreEqual(task.CreateCSCode(0, 0), task.CreateCSCode(0, 0, true, true, true));
+    }
+
+    [TestMethod]
+    public void WheelTaskUsesPreviousBoundsWithoutLocatingEmptyPath()
+    {
+        var task = new RecordedUiTask(new List<UiTreeNode>(), EnumUiTaskName.MouseWheel)
+        {
+            LeftLocal = -2, TopLocal = 11, DeltaX = 5, DeltaY = -720, RecordedGapMs = 3064
+        };
+
+        string code = task.CreateCSCode(7, 6);
+
+        StringAssert.Contains(code, "automation.PerformMouseAction(UiAction.MouseWheel, located6.Bounds, -2, 11, 5, -720);");
+        Assert.IsFalse(code.Contains("LocateWithRetry", StringComparison.Ordinal));
+        Assert.IsFalse(code.Contains("json", StringComparison.Ordinal));
+        Assert.IsFalse(code.Contains("sleep(", StringComparison.Ordinal));
+        Assert.AreEqual(code, task.CreateCSCode(7, 6, true, true, true));
+    }
+
+    [TestMethod]
+    public void FirstWheelTaskUsesDefaultBoundsWithoutSelfReference()
+    {
+        var task = new RecordedUiTask(new List<UiTreeNode>(), EnumUiTaskName.MouseWheel);
+
+        string code = task.CreateCSCode(0, 0);
+
+        StringAssert.Contains(code, "automation.PerformMouseAction(UiAction.MouseWheel, default, 0, 0, 0, 0);");
+        Assert.IsFalse(code.Contains("located", StringComparison.Ordinal));
+        Assert.IsFalse(code.Contains("LocateWithRetry", StringComparison.Ordinal));
     }
 
     private static RecordedUiTask CreateMouseTask(EnumUiTaskName action)

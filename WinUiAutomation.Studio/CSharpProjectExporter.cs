@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Text;
 
@@ -18,17 +19,42 @@ namespace WinUiAutomation.Studio
             code.AppendLine("internal static void RunGeneratedAutomation(IGeneratedAutomation automation, Action<int>? sleep = null)");
             code.AppendLine("{");
             code.AppendLine("\tsleep ??= Thread.Sleep;");
+            if (tasks.Any(task => task.UiTaskName is not (EnumUiTaskName.KeyboardInput or EnumUiTaskName.MouseWheel)))
+            {
+                code.AppendLine();
+                code.AppendLine("\tUiLocateResult LocateWithRetry(string nodePath)");
+                code.AppendLine("\t{");
+                code.AppendLine("\t\tint retries = 0;");
+                code.AppendLine("\t\twhile (true)");
+                code.AppendLine("\t\t{");
+                code.AppendLine("\t\t\ttry");
+                code.AppendLine("\t\t\t{");
+                code.AppendLine("\t\t\t\tUiLocateResult located = automation.Locate(nodePath, new UiLocateOptions { Flash = true });");
+                code.AppendLine("\t\t\t\tif (located.Found || retries == 7)");
+                code.AppendLine("\t\t\t\t\treturn located;");
+                code.AppendLine("\t\t\t}");
+                code.AppendLine("\t\t\tcatch (UiAutomationException exception) when (retries < 7)");
+                code.AppendLine("\t\t\t{");
+                code.AppendLine("\t\t\t\tConsole.WriteLine(exception.Message);");
+                code.AppendLine("\t\t\t}");
+                code.AppendLine();
+                code.AppendLine("\t\t\tretries++;");
+                code.AppendLine("\t\t\tConsole.WriteLine($\"Retrying locate ({retries}/7)...\");");
+                code.AppendLine("\t\t\tsleep(1000);");
+                code.AppendLine("\t\t}");
+                code.AppendLine("\t}");
+            }
             code.AppendLine();
 
-            int focusedOrder = 0;
+            int lastLocatedOrder = -1;
             for (int order = 0; order < tasks.Count; order++)
             {
                 RecordedUiTask task = tasks[order];
-                if (task.UiTaskName == EnumUiTaskName.LeftClick)
-                    focusedOrder = order;
 
-                code.AppendLine(MainWindow.IndentCodeBlock(task.CreateCSCode(order, focusedOrder,
+                code.AppendLine(MainWindow.IndentCodeBlock(task.CreateCSCode(order, lastLocatedOrder,
                     removeName, removeClassName, removeAutoId), "\t"));
+                if (task.UiTaskName is not (EnumUiTaskName.KeyboardInput or EnumUiTaskName.MouseWheel))
+                    lastLocatedOrder = order;
             }
 
             code.AppendLine("}");

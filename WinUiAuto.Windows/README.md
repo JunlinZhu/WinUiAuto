@@ -32,15 +32,24 @@ runtimes just to record.
 	 `.csproj` in the Windows-associated IDE. The generated method is also copied
 	 to the clipboard. Opening the project does not run the automation.
 
+The **C#** and **WinApp** export and **Skill** save/load dialogs start in
+`C:\Users\Default\Documents`. You can browse to another folder before saving or loading.
+
 Before clicking **C#**, optionally check **Name**, **Class**, or **AutoID** under
-**Selector fields to omit** to allow native lookup to relax those fields only
+**Fields to match exactly** to require exact matches for those fields. All three
+are unchecked by default (`omit=7`), allowing native lookup to relax them only
 after a strict match fails. Playback, skill export, and generated C# preserve the
 recorded values and send an `omit` bitmask on each path node (`1` = Name,
 `2` = ClassName, `4` = AutomationId). Native lookup retries the complete path,
-cumulatively ignoring selected fields in that order; unchecked fields remain
+cumulatively ignoring unchecked fields in that order; checked fields remain
 required. Paths without `omit` retain their existing matching behavior. The
-original recording is unchanged. WinApp script export still omits selected fields
-because it does not use the native locator.
+original recording is unchanged. Existing `omit` metadata in loaded skills is
+preserved. These options apply to **Play**, **C#**, and **Skill**. **WinApp** script
+export always retains recorded selector fields because winapp does not support
+the native locator's strict-then-relaxed retries. Ambiguous targets still fail
+rather than sending input to an arbitrary element. Structural ancestors (such as
+offscreen popup wrappers) can scope a WinApp search, but resolved action targets
+must remain visible.
 
 **Playback and generated code send real mouse and keyboard input.** Review the
 tasks before running them, and do not interact with the desktop during playback.
@@ -64,13 +73,13 @@ source as shown below. Existing project or `Program.cs` files are not overwritte
 
 Alternatively, use the supplied starter template and paste the copied method:
 The package includes an x64 app template; no repository checkout or C++ build is
-required. Commands below use PowerShell. Replace `C:\Downloads` and `0.1.4` with
+required. Commands below use PowerShell. Replace `C:\Downloads` and `0.1.5` with
 your package folder and version.
 
 1. Install the template from the same package used for recording:
 
    ```powershell
-   dotnet new install C:\Downloads\UiAutomation.Windows.0.1.4.nupkg
+   dotnet new install C:\Downloads\UiAutomation.Windows.0.1.5.nupkg
    ```
 
 	  For NuGet.org instead, use `dotnet new install UiAutomation.Windows` to install
