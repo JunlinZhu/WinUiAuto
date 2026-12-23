@@ -366,24 +366,28 @@ namespace WinUiAutomation.Studio
                 }
                 return $Value.Equals($Pattern, [StringComparison]::Ordinal)
             }
-            function Get-WinAppMatches($Result, [string] $Name, [string] $ClassName, [string] $AutomationId) {
-                $Result.matches | Where-Object {
+            function Get-WinAppMatches($Result, [string] $Name, [string] $ClassName, [string] $AutomationId, [switch] $AllowOffscreen) {
+                $matches = @($Result.matches | Where-Object {
                     $nameField = $_.PSObject.Properties['name']
                     $classField = $_.PSObject.Properties['className']
                     $autoIdField = $_.PSObject.Properties['automationId']
                     $offscreenField = $_.PSObject.Properties['isOffscreen']
-                    $isVisible = $null -ne $offscreenField -and $offscreenField.Value -is [bool] -and -not $offscreenField.Value
+                    $hasVisibility = $null -ne $offscreenField -and $offscreenField.Value -is [bool]
                     $nameMatches = -not $Name -or ($null -ne $nameField -and (Test-WinAppField ([string]$nameField.Value) $Name))
                     $classMatches = -not $ClassName -or ($null -ne $classField -and (Test-WinAppField ([string]$classField.Value) $ClassName))
                     $autoIdMatches = -not $AutomationId -or ($null -ne $autoIdField -and (Test-WinAppField ([string]$autoIdField.Value) $AutomationId))
-                    $isVisible -and $nameMatches -and $classMatches -and $autoIdMatches
-                }
+                    $hasVisibility -and $nameMatches -and $classMatches -and $autoIdMatches
+                })
+                $visibleMatches = @($matches | Where-Object { -not $_.isOffscreen })
+                # Structural popup roots can be offscreen while their actionable descendants are visible.
+                if ($AllowOffscreen -and $visibleMatches.Count -eq 0) { $matches } else { $visibleMatches }
             }
-            function Resolve-WinAppSelector([string] $Json, [string] $Name, [string] $ClassName, [int] $TaskNumber, [string] $AutomationId) {
+            function Resolve-WinAppSelector([string] $Json, [string] $Name, [string] $ClassName, [int] $TaskNumber, [string] $AutomationId, [switch] $AllowOffscreen) {
                 $result = $Json | ConvertFrom-Json
                 if ($result.hasMore) { throw "Task $TaskNumber selector search was truncated. Narrow the recorded target or its root." }
-                $candidates = @(Get-WinAppMatches $result $Name $ClassName $AutomationId)
-                if ($candidates.Count -ne 1) { throw "Task $TaskNumber requires one visible matching element; found $($candidates.Count). Inspect the current UI and refine the recording." }
+                $candidates = @(Get-WinAppMatches $result $Name $ClassName $AutomationId -AllowOffscreen:$AllowOffscreen)
+                $requirement = if ($AllowOffscreen) { 'matching ancestor' } else { 'visible matching element' }
+                if ($candidates.Count -ne 1) { throw "Task $TaskNumber requires one $requirement; found $($candidates.Count). Inspect the current UI and refine the recording." }
                 $selectorField = $candidates[0].PSObject.Properties['selector']
                 if ($null -eq $selectorField -or [string]::IsNullOrWhiteSpace([string]$selectorField.Value)) {
                     throw "Task $TaskNumber matched an element without a usable winapp selector."
@@ -407,7 +411,7 @@ namespace WinUiAutomation.Studio
                 $json = $rootJson -join [Environment]::NewLine
                 if ($LASTEXITCODE -ne 0) { throw "winapp root search failed at task $TaskNumber (exit $LASTEXITCODE), app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)'. $json" }
                 $result = $json | ConvertFrom-Json
-                $candidates = @(Get-WinAppMatches $result $ancestor.name $ancestor.className $ancestor.automationId)
+                $candidates = @(Get-WinAppMatches $result $ancestor.name $ancestor.className $ancestor.automationId -AllowOffscreen)
                 if (($result.hasMore -or $candidates.Count -gt 1) -and $Ancestors.Count -gt 1) {
                     $parentRoot = Resolve-WinAppRoot $Ancestors[1..($Ancestors.Count - 1)] $App $TaskNumber $WindowTarget
                     $options += @('--root', $parentRoot)
@@ -421,7 +425,7 @@ namespace WinUiAutomation.Studio
                     $json = $rootJson -join [Environment]::NewLine
                     if ($LASTEXITCODE -ne 0) { throw "winapp expanded root search failed at task $TaskNumber (exit $LASTEXITCODE), app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)'. $json" }
                 }
-                return Resolve-WinAppSelector $json $ancestor.name $ancestor.className $TaskNumber $ancestor.automationId
+                return Resolve-WinAppSelector $json $ancestor.name $ancestor.className $TaskNumber $ancestor.automationId -AllowOffscreen
             }
             """;
 

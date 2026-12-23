@@ -15,9 +15,12 @@ namespace WinUiAutomation.Studio
     {
         public static MainWindow s_mainWin = null;
         public static IntPtr s_windowHandle;
-        public static bool s_removeName = false;
-        public static bool s_removeClassName = false;
-        public static bool s_removeAutoId = false;
+        public static bool MatchName { get; set; } = false;
+        public static bool MatchClassName { get; set; } = true;
+        public static bool MatchAutoId { get; set; } = true;
+        internal static bool OmitName => !MatchName;
+        internal static bool OmitClassName => !MatchClassName;
+        internal static bool OmitAutoId => !MatchAutoId;
         RecordedUiTask selectedTreeViewItem;
 
         System.Timers.Timer timer = null;
@@ -30,6 +33,9 @@ namespace WinUiAutomation.Studio
         public MainWindow()
         {
             InitializeComponent();
+            checkboxMatchName.IsChecked = MatchName;
+            checkboxMatchClassName.IsChecked = MatchClassName;
+            checkboxMatchAutoId.IsChecked = MatchAutoId;
         }
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -113,9 +119,9 @@ namespace WinUiAutomation.Studio
             btnWalkUp.IsEnabled = enabled;
             btnWalkDown.IsEnabled = enabled;
             btnClear.IsEnabled = enabled;
-            checkboxRemoveName.IsEnabled = enabled;
-            checkboxRemoveClassName.IsEnabled = enabled;
-            checkboxRemoveAutoId.IsEnabled = enabled;
+            checkboxMatchName.IsEnabled = enabled;
+            checkboxMatchClassName.IsEnabled = enabled;
+            checkboxMatchAutoId.IsEnabled = enabled;
             btnSkillJson.IsEnabled = enabled;
             btnDelete.IsEnabled = enabled;
             btnGenerateCode.IsEnabled = enabled;
@@ -183,8 +189,11 @@ namespace WinUiAutomation.Studio
                 }
             }
 
-            NativeMethods.PostMessage(MainWindow.s_windowHandle, (int)UiThreadTask.UpdateTreeView, 0, 0);
+            NotifyRecordedUiChanged();
         }
+
+        internal static void NotifyRecordedUiChanged() =>
+            NativeMethods.PostMessage(s_windowHandle, (int)UiThreadTask.UpdateTreeView, 0, 0);
 
         private void comboBoxRecordedUi_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -205,7 +214,7 @@ namespace WinUiAutomation.Studio
 
                 if (selectedItem.UiTaskName != EnumUiTaskName.KeyboardInput)
                 {
-                    rtbNodePath.Text = selectedItem.GetJson();
+                    rtbNodePath.Text = selectedItem.GetJson(OmitName, OmitClassName, OmitAutoId);
                     SelectTaskInTree(selectedItem);
                 }
             }
@@ -592,7 +601,7 @@ namespace WinUiAutomation.Studio
 
                     // Update the task model and force a rebuild of its internal tree
                     leafUiTask.UpdateJson(newJson);
-                    rtbNodePath.Text = leafUiTask.GetJson();   // rebuilds _rootNode & returns canonical JSON
+                    rtbNodePath.Text = leafUiTask.GetJson(OmitName, OmitClassName, OmitAutoId);
 
                     // Reset every cached task chain before merging. AddToUiTree links
                     // cached chains together, so clearing only the root list can retain
@@ -759,18 +768,12 @@ namespace WinUiAutomation.Studio
         {
             try
             {
-                string script;
-                lock (RecordedUiTask.s_lockRecordedUi)
-                {
-                    script = WinAppCodeGenerator.Generate(RecordedUiTask.s_listRecordedUi,
-                        checkboxRemoveName.IsChecked == true,
-                        checkboxRemoveClassName.IsChecked == true,
-                        checkboxRemoveAutoId.IsChecked == true);
-                }
+                string script = GenerateWinAppScript();
 
                 var dialog = new SaveFileDialog
                 {
                     Filter = "PowerShell script (*.ps1)|*.ps1",
+                    InitialDirectory = @"C:\Users\Default\Documents",
                     DefaultExt = "ps1",
                     AddExtension = true,
                     FileName = "recording.winapp.ps1"
@@ -788,6 +791,14 @@ namespace WinUiAutomation.Studio
                 UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException)
             {
                 MessageBox.Show(this, exception.Message, "Unable to export WinApp commands", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        internal static string GenerateWinAppScript()
+        {
+            lock (RecordedUiTask.s_lockRecordedUi)
+            {
+                return WinAppCodeGenerator.Generate(RecordedUiTask.s_listRecordedUi);
             }
         }
 
@@ -826,14 +837,13 @@ namespace WinUiAutomation.Studio
                     }
 
                     method = CSharpProjectExporter.GenerateMethod(RecordedUiTask.s_listRecordedUi,
-                        checkboxRemoveName.IsChecked == true,
-                        checkboxRemoveClassName.IsChecked == true,
-                        checkboxRemoveAutoId.IsChecked == true);
+                        OmitName, OmitClassName, OmitAutoId);
                 }
 
                 var dialog = new SaveFileDialog
                 {
                     Filter = "C# project (*.csproj)|*.csproj",
+                    InitialDirectory = @"C:\Users\Default\Documents",
                     DefaultExt = "csproj",
                     AddExtension = true,
                     FileName = "WinUiAutomation.GeneratedApp.csproj",
@@ -878,6 +888,7 @@ namespace WinUiAutomation.Studio
                 var sfd = new SaveFileDialog()
                 {
                     Filter = "Windows UI Skill (*.winui-skill.json)|*.winui-skill.json|JSON files (*.json)|*.json|Legacy Recorded UI (*.uia)|*.uia|All files (*.*)|*.*",
+                    InitialDirectory = @"C:\Users\Default\Documents",
                     DefaultExt = "winui-skill.json",
                     AddExtension = true,
                     FileName = "recording.winui-skill.json"
@@ -887,7 +898,7 @@ namespace WinUiAutomation.Studio
                 {
                     try
                     {
-                        RecordedUiTask.SaveRecordedUiTask(sfd.FileName);
+                        RecordedUiTask.SaveRecordedUiTask(sfd.FileName, OmitName, OmitClassName, OmitAutoId);
                     }
                     catch (Exception exception)
                     {
@@ -900,6 +911,7 @@ namespace WinUiAutomation.Studio
                 var ofd = new OpenFileDialog()
                 {
                     Filter = "Windows UI Skill (*.winui-skill.json;*.json)|*.winui-skill.json;*.json|Legacy Recorded UI (*.uia)|*.uia|All files (*.*)|*.*",
+                    InitialDirectory = @"C:\Users\Default\Documents",
                     DefaultExt = "winui-skill.json",
                     Multiselect = false
                 };
@@ -924,7 +936,7 @@ namespace WinUiAutomation.Studio
                         this.comboBoxRecordedUi.SelectedIndex = RecordedUiTask.s_listRecordedUi.Count - 1;
                         var last = RecordedUiTask.s_listRecordedUi[this.comboBoxRecordedUi.SelectedIndex];
 
-                        rtbNodePath.Text = last.GetJson(MainWindow.s_removeName, MainWindow.s_removeClassName, MainWindow.s_removeAutoId);
+                        rtbNodePath.Text = last.GetJson(OmitName, OmitClassName, OmitAutoId);
                         RefreshSkillJsonPreview();
                     }
                     else
@@ -936,29 +948,34 @@ namespace WinUiAutomation.Studio
             }
         }
 
-        private void checkboxRemoveName_Click(object sender, RoutedEventArgs e)
+        private void checkboxMatchName_Click(object sender, RoutedEventArgs e)
         {
-            s_removeName = checkboxRemoveName.IsChecked == true;
+            MatchName = checkboxMatchName.IsChecked == true;
             RefreshSkillJsonPreview();
         }
 
-        private void checkboxRemoveClassName_Click(object sender, RoutedEventArgs e)
+        private void checkboxMatchClassName_Click(object sender, RoutedEventArgs e)
         {
-            s_removeClassName = checkboxRemoveClassName.IsChecked == true;
+            MatchClassName = checkboxMatchClassName.IsChecked == true;
             RefreshSkillJsonPreview();
         }
 
-        private void checkboxRemoveAutoId_Click(object sender, RoutedEventArgs e)
+        private void checkboxMatchAutoId_Click(object sender, RoutedEventArgs e)
         {
-            s_removeAutoId = checkboxRemoveAutoId.IsChecked == true;
+            MatchAutoId = checkboxMatchAutoId.IsChecked == true;
             RefreshSkillJsonPreview();
         }
 
         private void RefreshSkillJsonPreview()
         {
+            if (comboBoxRecordedUi.SelectedItem is RecordedUiTask selectedTask &&
+                selectedTask.UiTaskName != EnumUiTaskName.KeyboardInput)
+            {
+                rtbNodePath.Text = selectedTask.GetJson(OmitName, OmitClassName, OmitAutoId);
+            }
             textBoxCode.Text = RecordedUiTask.s_listRecordedUi.Count == 0
                 ? string.Empty
-                : RecordedUiTask.GetSkillJson(removeName: s_removeName, removeClassName: s_removeClassName, removeAutoId: s_removeAutoId);
+                : RecordedUiTask.GetSkillJson(removeName: OmitName, removeClassName: OmitClassName, removeAutoId: OmitAutoId);
         }
 
         private void rbtnUpDown_Click(object sender, RoutedEventArgs e)

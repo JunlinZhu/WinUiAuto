@@ -16,11 +16,11 @@ public sealed class CSharpProjectExporterTests
     }
 
     [TestMethod]
-    public void RepeatedTaskStillProducesOneMethodAndPreservesDelays()
+    public void RepeatedTaskProducesOneMethodWithMinimumWaitInsteadOfRecordedDelays()
     {
         var task = new RecordedUiTask(EnumUiTaskName.KeyboardInput, "AQID", true, false, true)
         {
-            RecordedGapMs = 250
+            RecordedGapMs = 3064
         };
 
         string method = CSharpProjectExporter.GenerateMethod(new[] { task, task });
@@ -28,7 +28,65 @@ public sealed class CSharpProjectExporterTests
         Assert.AreEqual(1, method.Split("internal static void RunGeneratedAutomation").Length - 1);
         Assert.AreEqual(2, method.Split("automation.SendKeyboardInput(\"AQID\", true, true, false);").Length - 1);
         Assert.AreEqual(1, method.Split("sleep(250);").Length - 1);
+        Assert.IsFalse(method.Contains("3064", StringComparison.Ordinal));
         StringAssert.Contains(method, "sleep ??= Thread.Sleep;");
+        Assert.IsFalse(method.Contains("WaitForRecordedTime", StringComparison.Ordinal));
+        Assert.IsFalse(method.Contains("Stopwatch", StringComparison.Ordinal));
+        Assert.IsFalse(method.Contains("LocateWithRetry", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow(EnumUiTaskName.KeyboardInput)]
+    [DataRow(EnumUiTaskName.MouseWheel)]
+    [DataRow(EnumUiTaskName.LeftClick)]
+    [DataRow(EnumUiTaskName.RightClick)]
+    [DataRow(EnumUiTaskName.LeftDblClick)]
+    [DataRow(EnumUiTaskName.Drag)]
+    [DataRow(EnumUiTaskName.MouseHover)]
+    [DataRow(EnumUiTaskName.DefaultInvoke)]
+    public void EveryTaskHasAWaitBetweenCompleteTaskBlocksOnly(EnumUiTaskName action)
+    {
+        var node = new UiTreeNode(null) { Tag = "Button", Name = "Save" };
+        var task = action == EnumUiTaskName.KeyboardInput
+            ? new RecordedUiTask(action, "AQID", false, false, false)
+            : new RecordedUiTask(new List<UiTreeNode> { node }, action);
+
+        string single = CSharpProjectExporter.GenerateMethod(new[] { task });
+        string repeated = CSharpProjectExporter.GenerateMethod(new[] { task, task, task });
+
+        Assert.IsFalse(single.Contains("sleep(250);", StringComparison.Ordinal));
+        Assert.AreEqual(2, repeated.Split("sleep(250);").Length - 1);
+        int lastLocatedOrder = -1;
+        for (int order = 0; order < 3; order++)
+        {
+            string block = MainWindow.IndentCodeBlock(task.CreateCSCode(order, lastLocatedOrder), "\t");
+            if (order > 0)
+                StringAssert.Contains(repeated, "\tsleep(250);" + Environment.NewLine + block);
+            if (order < 2)
+                StringAssert.Contains(repeated, block + Environment.NewLine + "\tsleep(250);");
+            if (action is not (EnumUiTaskName.KeyboardInput or EnumUiTaskName.MouseWheel))
+                lastLocatedOrder = order;
+        }
+    }
+
+    [TestMethod]
+    public void MouseTasksShareOneSevenRetryHelper()
+    {
+        var node = new UiTreeNode(null) { Tag = "Button", Name = "Save" };
+        var task = new RecordedUiTask(new List<UiTreeNode> { node }, EnumUiTaskName.LeftClick);
+
+        string method = CSharpProjectExporter.GenerateMethod(new[] { task, task });
+
+        Assert.AreEqual(1, method.Split("UiLocateResult LocateWithRetry(string nodePath)").Length - 1);
+        Assert.AreEqual(1, method.Split("automation.Locate(").Length - 1);
+        StringAssert.Contains(method, "LocateWithRetry(json0);");
+        StringAssert.Contains(method, "LocateWithRetry(json1);");
+        StringAssert.Contains(method, "if (located.Found || retries == 7)");
+        StringAssert.Contains(method, "catch (UiAutomationException exception) when (retries < 7)");
+        StringAssert.Contains(method, "Console.WriteLine(exception.Message);");
+        StringAssert.Contains(method, "Console.WriteLine($\"Retrying locate ({retries}/7)...\");");
+        StringAssert.Contains(method, "sleep(1000);");
+        Assert.IsFalse(method.Contains("WaitForRecordedTime", StringComparison.Ordinal));
     }
 
     [TestMethod]
@@ -51,6 +109,59 @@ public sealed class CSharpProjectExporterTests
         StringAssert.Contains(method, "ButtonClass");
         StringAssert.Contains(method, "\"omit\":7");
         Assert.AreEqual(original, task.GetJson());
+    }
+
+    [TestMethod]
+    [DataRow(EnumUiTaskName.LeftClick)]
+    [DataRow(EnumUiTaskName.RightClick)]
+    [DataRow(EnumUiTaskName.LeftDblClick)]
+    [DataRow(EnumUiTaskName.Drag)]
+    [DataRow(EnumUiTaskName.MouseHover)]
+    [DataRow(EnumUiTaskName.DefaultInvoke)]
+    public void WheelsReuseLastTargetAcrossKeyboardAndConsecutiveWheels(EnumUiTaskName action)
+    {
+        var node = new UiTreeNode(null) { Tag = "Group", Name = "Overlay" };
+        var click = new RecordedUiTask(new List<UiTreeNode> { node }, EnumUiTaskName.LeftClick);
+        var target = new RecordedUiTask(new List<UiTreeNode> { node }, action);
+        var keyboard = new RecordedUiTask(EnumUiTaskName.KeyboardInput, "AQID", false, false, false);
+        var wheel = new RecordedUiTask(new List<UiTreeNode>(), EnumUiTaskName.MouseWheel);
+
+        string method = CSharpProjectExporter.GenerateMethod(new[] { click, keyboard, wheel, wheel, target, wheel });
+
+        Assert.AreEqual(2, method.Split("automation.PerformMouseAction(UiAction.MouseWheel, located0.Bounds,").Length - 1);
+        StringAssert.Contains(method, "automation.PerformMouseAction(UiAction.MouseWheel, located4.Bounds,");
+        Assert.AreEqual(2, method.Split("= LocateWithRetry(json").Length - 1);
+        Assert.IsFalse(method.Contains("[]", StringComparison.Ordinal));
+        Assert.IsFalse(method.Contains("located2", StringComparison.Ordinal));
+        Assert.IsFalse(method.Contains("located3", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public void WheelOnlyRecordingNeedsNeitherLookupHelperNorTargetVariable()
+    {
+        var wheel = new RecordedUiTask(new List<UiTreeNode>(), EnumUiTaskName.MouseWheel);
+
+        string method = CSharpProjectExporter.GenerateMethod(new[] { wheel, wheel });
+
+        Assert.AreEqual(2, method.Split("automation.PerformMouseAction(UiAction.MouseWheel, default,").Length - 1);
+        Assert.IsFalse(method.Contains("LocateWithRetry", StringComparison.Ordinal));
+        Assert.IsFalse(method.Contains("located", StringComparison.Ordinal));
+        Assert.AreEqual(1, method.Split("sleep(250);").Length - 1);
+    }
+
+    [TestMethod]
+    public void LeadingWheelUsesDefaultBoundsThenFollowingWheelUsesLocatedTarget()
+    {
+        var wheel = new RecordedUiTask(new List<UiTreeNode>(), EnumUiTaskName.MouseWheel);
+        var node = new UiTreeNode(null) { Tag = "Group", Name = "Overlay" };
+        var click = new RecordedUiTask(new List<UiTreeNode> { node }, EnumUiTaskName.LeftClick);
+
+        string method = CSharpProjectExporter.GenerateMethod(new[] { wheel, click, wheel });
+
+        StringAssert.Contains(method, "automation.PerformMouseAction(UiAction.MouseWheel, default,");
+        StringAssert.Contains(method, "automation.PerformMouseAction(UiAction.MouseWheel, located1.Bounds,");
+        Assert.AreEqual(1, method.Split("= LocateWithRetry(json").Length - 1);
+        Assert.IsFalse(method.Contains("located0", StringComparison.Ordinal));
     }
 
     [TestMethod]

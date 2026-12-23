@@ -15,6 +15,7 @@ public sealed class MouseEventHandlerTests
     public void Initialize()
     {
         MouseEventHandler.ResetRecordingState();
+        KeyboardEventHandler.ResetRecordingState();
         RecordedUiTask.s_listRecordedUi.Clear();
         UiTreeNode.s_uiTreeNodes.Clear();
         MouseEventHandler.TimestampMilliseconds = () => timestamp;
@@ -26,9 +27,55 @@ public sealed class MouseEventHandlerTests
     public void Cleanup()
     {
         MouseEventHandler.ResetRecordingState();
+        KeyboardEventHandler.ResetRecordingState();
         MouseEventHandler.TimestampMilliseconds = () => Environment.TickCount64;
         RecordedUiTask.s_listRecordedUi.Clear();
         UiTreeNode.s_uiTreeNodes.Clear();
+    }
+
+    [TestMethod]
+    public void StationaryClicksKeepBufferedKeyboardTasksInRecordedOrder()
+    {
+        KeyboardEventHandler.RecordKey(KeyboardEvents.KeyDown, VirtualKeys.A, 0);
+        KeyboardEventHandler.RecordKey(KeyboardEvents.KeyUp, VirtualKeys.A, 0);
+        MouseEventHandler.LeftMouseDown(110, 220);
+        MouseEventHandler.LeftMouseUp(110, 220);
+        KeyboardEventHandler.RecordKey(KeyboardEvents.KeyDown, VirtualKeys.B, 0);
+        KeyboardEventHandler.RecordKey(KeyboardEvents.KeyUp, VirtualKeys.B, 0);
+        MouseEventHandler.RightMouseDown(110, 220);
+        MouseEventHandler.RightMouseUp(110, 220);
+
+        CollectionAssert.AreEqual(new[] { EnumUiTaskName.KeyboardInput, EnumUiTaskName.LeftClick,
+            EnumUiTaskName.KeyboardInput, EnumUiTaskName.RightClick },
+            RecordedUiTask.s_listRecordedUi.Select(task => task.UiTaskName).ToArray());
+        CollectionAssert.AreEqual(new byte[] { 0, 0x41, 1, 0x41 }, Convert.FromBase64String(RecordedUiTask.s_listRecordedUi[0].Base64Text));
+        CollectionAssert.AreEqual(new byte[] { 0, 0x42, 1, 0x42 }, Convert.FromBase64String(RecordedUiTask.s_listRecordedUi[2].Base64Text));
+    }
+
+    [TestMethod]
+    public void KeyboardInputBetweenLeftClicksPreventsDoubleClickConversion()
+    {
+        MouseEventHandler.LeftMouseDown(110, 220);
+        MouseEventHandler.LeftMouseUp(110, 220);
+        KeyboardEventHandler.RecordKey(KeyboardEvents.KeyDown, VirtualKeys.A, 0);
+        KeyboardEventHandler.RecordKey(KeyboardEvents.KeyUp, VirtualKeys.A, 0);
+        MouseEventHandler.LeftMouseDown(110, 220);
+        MouseEventHandler.LeftMouseUp(110, 220);
+
+        CollectionAssert.AreEqual(new[] { EnumUiTaskName.LeftClick, EnumUiTaskName.KeyboardInput, EnumUiTaskName.LeftClick },
+            RecordedUiTask.s_listRecordedUi.Select(task => task.UiTaskName).ToArray());
+        CollectionAssert.AreEqual(new byte[] { 0, 0x41, 1, 0x41 }, Convert.FromBase64String(RecordedUiTask.s_listRecordedUi[1].Base64Text));
+    }
+
+    [TestMethod]
+    public void ConsecutiveLeftClicksStillProduceADoubleClick()
+    {
+        MouseEventHandler.LeftMouseDown(110, 220);
+        MouseEventHandler.LeftMouseUp(110, 220);
+        MouseEventHandler.LeftMouseDown(110, 220);
+        MouseEventHandler.LeftMouseUp(110, 220);
+
+        Assert.AreEqual(EnumUiTaskName.LeftDblClick, RecordedUiTask.s_listRecordedUi.Single().UiTaskName);
     }
 
     [TestMethod]

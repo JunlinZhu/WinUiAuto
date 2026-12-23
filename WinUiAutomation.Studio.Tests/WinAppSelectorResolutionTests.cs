@@ -12,6 +12,9 @@ public sealed class WinAppSelectorResolutionTests
     [DataRow("scoped")]
     [DataRow("filtered")]
     [DataRow("hidden")]
+    [DataRow("offscreen-root")]
+    [DataRow("offscreen-duplicate")]
+    [DataRow("unknown-visibility")]
     [DataRow("missing")]
     [DataRow("duplicate")]
     [DataRow("truncated")]
@@ -59,6 +62,15 @@ public sealed class WinAppSelectorResolutionTests
                     $expectedCalls = 2
                 }
                 'hidden' { Add-Response $false @((New-Match 'leaf-root' 'hidden-root' $true), (New-Match 'leaf-root' 'live-root')) }
+                'offscreen-root' { Add-Response $false @((New-Match 'leaf-root' 'live-root' $true)) }
+                'offscreen-duplicate' {
+                    Add-Response $false @((New-Match 'leaf-root' 'hidden-1' $true), (New-Match 'leaf-root' 'hidden-2' $true))
+                    $expectFailure = $true
+                }
+                'unknown-visibility' {
+                    Add-Response $false @(@{automationId='leaf-root'; name=''; className=''; selector='unknown-root'})
+                    $expectFailure = $true
+                }
                 'missing' { Add-Response $false @(); $expectFailure = $true }
                 'duplicate' {
                     Add-Response $false @((New-Match 'leaf-root' 'duplicate-1'), (New-Match 'leaf-root' 'duplicate-2'))
@@ -510,6 +522,45 @@ public sealed class WinAppSelectorResolutionTests
         var menu = new UiTreeNode(window) { Tag = "Menu", AutomationId = "contentAreaContextMenu", Left = "883", Top = "254", Width = "275", Height = "431" };
         var wrapper = new UiTreeNode(menu) { Tag = scenario == "different-type" ? "Pane" : "Menu", AutomationId = scenario == "different-id" ? "other-id" : "contentAreaContextMenu", ClassName = "MozillaDropShadowWindowClass", Left = scenario == "different-bounds" ? "884" : "883", Top = "254", Width = "275", Height = "431" };
         return new RecordedUiTask([window, menu, wrapper], EnumUiTaskName.LeftClick) { LeftLocal = 24, TopLocal = 20 };
+    }
+
+    [TestMethod]
+    public void PopupRootCanBeOffscreenButResolvedActionMustBeVisible()
+    {
+        var window = new UiTreeNode(null) { Tag = "Window", Name = "PopupHost", ClassName = "Microsoft.UI.Content.PopupWindowSiteBridge" };
+        var root = new UiTreeNode(window) { Tag = "Window", Name = "Popup", AutomationId = "OverflowPopup", ClassName = "Popup" };
+        var leaf = new UiTreeNode(root) { Tag = "MenuItem", AutomationId = "properties", ClassName = "AppBarButton" };
+        string generated = WinAppCodeGenerator.Generate([new RecordedUiTask([window, root, leaf], EnumUiTaskName.LeftClick)]);
+        RunPowerShell("""
+            $script:actions = 0
+            function winapp {
+                $global:LASTEXITCODE = 0
+                if ($args[1] -eq 'list-windows') { return '[{"hwnd":1234}]' }
+                if ($args[1] -eq 'search') {
+                    if ($args -notcontains 'OverflowPopup' -or $args -notcontains '-w') { throw 'Lost structural root identity or window scope' }
+                    return '{"hasMore":false,"matches":[{"name":"Popup","automationId":"OverflowPopup","className":"Popup","isOffscreen":true,"width":0,"height":0,"selector":"win-overflowpopup-1234"}]}'
+                }
+                if ($args[1] -ne 'click' -or $args[2] -ne 'properties' -or $args -notcontains '--root' -or $args[[Array]::IndexOf($args, '--root') + 1] -ne 'win-overflowpopup-1234') { throw 'Incorrect popup action or scope' }
+                $script:actions++
+            }
+            """ + "\n& {\n" + generated + "\n}\n" + """
+            if ($script:actions -ne 1) { throw 'Missing popup action' }
+            """);
+
+        int start = generated.IndexOf("function Test-WinAppField", StringComparison.Ordinal);
+        int end = generated.IndexOf("# Resolve the recorded ancestor", start, StringComparison.Ordinal);
+        RunPowerShell(generated[start..end] + "\n" + """
+            $ErrorActionPreference = 'Stop'
+            Set-StrictMode -Version Latest
+            $json = '{"hasMore":false,"matches":[{"name":"Properties","automationId":"properties","className":"AppBarButton","isOffscreen":true,"selector":"hidden-item"}]}'
+            $failed = $false
+            try { Resolve-WinAppSelector $json 'Properties' 'AppBarButton' 2 'properties' }
+            catch {
+                $failed = $true
+                if ($_.Exception.Message -notlike '*Task 2 requires one visible matching element; found 0*') { throw }
+            }
+            if (-not $failed) { throw 'Accepted an offscreen action target' }
+            """);
     }
 
     private static RecordedUiTask CreateTask()

@@ -105,7 +105,8 @@
 
   <!-- The native project owns UiAutoLib.dll when Studio shares its output directory. -->
   <Target Name="ExcludeSharedNativeDllFromStudioClean"
-          BeforeTargets="CoreClean;_CleanGetCurrentAndPriorFileWrites">
+          BeforeTargets="CoreClean;_CleanGetCurrentAndPriorFileWrites"
+          DependsOnTargets="ResolveStudioNativeLibrary">
     <ItemGroup>
       <_StudioSharedNativeDll Include="@(None->'%(FullPath)')"
                              Condition="'%(None.Link)' == 'UiAutoLib.dll' And '%(None.FullPath)' == '$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), $(OutDir), `UiAutoLib.dll`))'" />

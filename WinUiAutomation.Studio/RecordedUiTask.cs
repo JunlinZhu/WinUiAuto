@@ -194,10 +194,10 @@ namespace WinUiAutomation.Studio
             return true;
         }
 
-        public static void SaveRecordedUiTask(string filePath)
+        public static void SaveRecordedUiTask(string filePath, bool removeName = false, bool removeClassName = false, bool removeAutoId = false)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
-            System.IO.File.WriteAllText(filePath, GetSkillJson(), new UTF8Encoding(false));
+            System.IO.File.WriteAllText(filePath, GetSkillJson(removeName: removeName, removeClassName: removeClassName, removeAutoId: removeAutoId), new UTF8Encoding(false));
         }
 
         public static string GetSkillJson(string name = null, bool removeName = false, bool removeClassName = false, bool removeAutoId = false)
@@ -616,7 +616,7 @@ namespace WinUiAutomation.Studio
                 UiTreeNode.GenerateUiTreeNode(this, _pathNodes, ref _rootNode);
             }
 
-            return removeName || removeClassName || removeAutoId
+            return (removeName || removeClassName || removeAutoId) && !string.IsNullOrWhiteSpace(this._strPath)
                 ? SerializePathNodes(_pathNodes, removeName, removeClassName, removeAutoId)
                 : this._strPath;
         }
@@ -663,11 +663,6 @@ namespace WinUiAutomation.Studio
 
             sb.AppendLine("// " + this.Description);
 
-            if (this.RecordedGapMs > 0 && nOrder > 0)
-            {
-                sb.AppendLine("sleep(" + this.RecordedGapMs + ");");
-            }
-
             string consoleWriteLine = "Console.WriteLine(\"" + this.Description.Replace("\"", "\\\"") + "\");";
             sb.AppendLine(consoleWriteLine);
 
@@ -677,6 +672,15 @@ namespace WinUiAutomation.Studio
                 string bNumLock = this.NumLock ? "true" : "false";
                 string bScrollLock = this.ScrollLock ? "true" : "false";
                 sb.AppendLine($"    automation.SendKeyboardInput(\"{this.Base64Text}\", {bCapsLock}, {bNumLock}, {bScrollLock});");
+                return sb.ToString();
+            }
+
+            if (this.UiTaskName == EnumUiTaskName.MouseWheel)
+            {
+                string bounds = nOrderFocused >= 0 && nOrderFocused < nOrder
+                    ? $"located{nOrderFocused}.Bounds"
+                    : "default";
+                sb.AppendLine($"automation.PerformMouseAction(UiAction.MouseWheel, {bounds}, {LeftLocal}, {TopLocal}, {DeltaX}, {DeltaY});");
                 return sb.ToString();
             }
 
@@ -691,7 +695,7 @@ namespace WinUiAutomation.Studio
                 sb.AppendLine(line.Trim());
             }
             sb.AppendLine("\"\"\";");
-            sb.AppendLine($"UiLocateResult {locateVariable} = automation.Locate({jsonVariable}, new UiLocateOptions {{ Flash = true }});");
+            sb.AppendLine($"UiLocateResult {locateVariable} = LocateWithRetry({jsonVariable});");
             sb.AppendLine($"if ({locateVariable}.Found)");
             sb.AppendLine("{");
             if (UiTaskName == EnumUiTaskName.Drag && DragGesture != null)

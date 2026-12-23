@@ -170,18 +170,16 @@
             </Grid>
 
             <Grid Grid.Column="3">
-                <GroupBox Header="Selector fields to omit" Margin="1">
+                <GroupBox Header="Fields to match exactly" Margin="1"
+                          ToolTip="Applies to Play, C#, and Skill. WinApp always retains recorded selectors because it does not support native matching fallback.">
                     <StackPanel Orientation="Vertical" Margin="1,1">
                         <StackPanel Orientation="Horizontal">
-                            <CheckBox Content="Name" Name="checkboxRemoveName" Click="checkboxRemoveName_Click" Margin="1"
-                                      IsChecked="{Binding s_removeName, Mode=TwoWay}"
-                                      ToolTip="Remove names from recorded UI tasks"/>
-                            <CheckBox Content="Class" Name="checkboxRemoveClassName" Click="checkboxRemoveClassName_Click" Margin="1"
-                                      IsChecked="{Binding s_removeClassName, Mode=TwoWay}"
-                                      ToolTip="Remove class names from recorded UI tasks"/>
-                            <CheckBox Content="AutoID" Name="checkboxRemoveAutoId" Click="checkboxRemoveAutoId_Click" Margin="1"
-                                      IsChecked="{Binding s_removeAutoId, Mode=TwoWay}"
-                                      ToolTip="Remove automation IDs from recorded UI tasks"/>
+                            <CheckBox Content="Name" Name="checkboxMatchName" Click="checkboxMatchName_Click" Margin="1"
+                                      ToolTip="Require an exact name match; unchecked allows fallback after a strict match fails"/>
+                            <CheckBox Content="Class" Name="checkboxMatchClassName" Click="checkboxMatchClassName_Click" Margin="1"
+                                      ToolTip="Require an exact class name match; unchecked allows fallback after a strict match fails"/>
+                            <CheckBox Content="AutoID" Name="checkboxMatchAutoId" Click="checkboxMatchAutoId_Click" Margin="1"
+                                      ToolTip="Require an exact automation ID match; unchecked allows fallback after a strict match fails"/>
                         </StackPanel>
                     </StackPanel>
                 </GroupBox>
@@ -215,7 +213,7 @@
             </Grid>
             <Grid Grid.Column="7">
                 <Button Content="WinApp" Name="btnGenerateWinApp" Click="btnGenerateWinApp_Click" Margin="7,1,7,1" Height="30" VerticalAlignment="Center"
-                        ToolTip="Save recorded UI tasks as a PowerShell script of winapp ui commands and copy it to the clipboard"/>
+                        ToolTip="Save recorded UI tasks as a PowerShell script of winapp ui commands and copy it to the clipboard. Recorded selectors are retained regardless of exact-match options."/>
             </Grid>
         </Grid>
     </Grid>

@@ -122,6 +122,17 @@ public sealed class RecordedUiTaskModelTests
         Assert.AreEqual("[]", task.GetJson());
     }
 
+    [TestMethod]
+    [DataRow("")]
+    [DataRow(" ")]
+    public void SelectorOptionsPreserveEmptyPathsForPlayback(string path)
+    {
+        var task = new RecordedUiTask(EnumUiTaskName.LeftClick, string.Empty, false, false, false) { _strPath = path };
+
+        Assert.AreEqual(path, task.GetJson(true, true, true));
+        Assert.AreEqual(path, task.ToAutomationTask(true, true, true).NodePath);
+    }
+
     private static RecordedUiTask CreateTask()
     {
         var root = new UiTreeNode(null)

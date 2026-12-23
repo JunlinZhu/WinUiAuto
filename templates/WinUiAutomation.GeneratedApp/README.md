@@ -5,7 +5,7 @@ starter without repository or native C++ project references, use the template in
 the `UiAutomation.Windows` NuGet package:
 
 ```powershell
-dotnet new install UiAutomation.Windows::0.1.4
+dotnet new install UiAutomation.Windows::0.1.5
 dotnet new winui-automation -n MyAutomationApp
 ```
 
@@ -42,5 +42,7 @@ toolset with Visual Studio 2026. Use Visual Studio MSBuild to build the C++ proj
 
 Generated code performs real input; review it before running. It is a C# workflow,
 not versioned skill JSON, and does not automatically evaluate completion assertions.
+It waits 250 milliseconds between UI tasks, without replaying recorded gaps;
+lookup retries still wait one second between attempts.
 For AI-created Calculator automation from arbitrary math expressions using supported
 recorded controls, see the [Calculator sample](../../Samples/Calculator/README.md).
