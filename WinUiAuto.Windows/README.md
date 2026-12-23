@@ -36,10 +36,11 @@ The **C#** and **WinApp** export and **Skill** save/load dialogs start in
 `C:\Users\Default\Documents`. You can browse to another folder before saving or loading.
 
 Before clicking **C#**, optionally check **Name**, **Class**, or **AutoID** under
-**Fields to match exactly** to require exact matches for those fields. All three
-are unchecked by default (`omit=7`), allowing native lookup to relax them only
-after a strict match fails. Playback, skill export, and generated C# preserve the
-recorded values and send an `omit` bitmask on each path node (`1` = Name,
+**Fields to match exactly** to require exact matches for those fields. **Class**
+and **AutoID** are checked by default; **Name** is unchecked (`omit=1`), allowing
+native lookup to relax the name only after a strict match fails. Playback, skill
+export, and generated C# preserve the recorded values and send an `omit` bitmask
+on each path node (`1` = Name,
 `2` = ClassName, `4` = AutomationId). Native lookup retries the complete path,
 cumulatively ignoring unchecked fields in that order; checked fields remain
 required. Paths without `omit` retain their existing matching behavior. The
@@ -53,6 +54,10 @@ must remain visible.
 
 **Playback and generated code send real mouse and keyboard input.** Review the
 tasks before running them, and do not interact with the desktop during playback.
+
+Keyboard recording follows the foreground application, regardless of the mouse
+pointer's position. Keyboard tasks appear without requiring mouse movement, and
+stopping recording saves any remaining keyboard input.
 
 Drags retain movement timestamps and the full mouse-down-to-mouse-up duration.
 Holding the pointer at a browser's bottom edge while selecting text is therefore
@@ -118,17 +123,7 @@ app targets .NET 10 Windows x64; the package supplies its native DLL and x64
 Visual C++ dependencies. Running the app requires the .NET 10 desktop runtime
 (included with the SDK).
 
-## Videos and demos
-
-[Introducing WinUiAuto: Windows UI automation for code and AI workflows](https://github.com/JunlinZhu/WinUiAuto/discussions/18)
-
-Overview and video introducing Studio recording, reusable UI targets,
-C# generation, and AI-assisted workflows.
-
-[Create a C# automation app launching Microsoft Edge, click on MSN - Sports page](https://github.com/JunlinZhu/WinUiAuto/discussions/22)
-
-Video walkthrough of an Edge automation: open MSN Sports, scroll, copy text,
-and close the browser window.
+## Video demos
 
 [AI Calculator demo](https://github.com/JunlinZhu/WinUiAuto/discussions/16)
 
@@ -136,6 +131,12 @@ For users interested in AI-created automation: an AI model converts a math
 expression into Calculator button clicks, and Studio executes them using
 recorded node paths. See the [Calculator source code](https://github.com/JunlinZhu/WinUiAuto/tree/master/Samples/Calculator)
 and [sample setup instructions](../Samples/Calculator/README.md).
+
+[Record and replay an Edge, YouTube, and Copilot workflow](https://github.com/JunlinZhu/WinUiAuto/discussions/28)
+
+Use Studio to record a YouTube search in Microsoft Edge, copy selected comments,
+and paste them into Copilot. Generate a standalone C# automation application
+and run it to replay the workflow.
 
 ## Advanced reference
 

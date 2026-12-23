@@ -7,7 +7,7 @@ namespace WinUiAutomation.GeneratedApp.Tests;
 public sealed class GeneratedAppTests
 {
     [TestMethod]
-    public void GeneratedWorkflowExecutesWithoutRecordedSleeps()
+    public void GeneratedWorkflowWaits250MillisecondsBetweenTasksOnly()
     {
         var events = new List<string>();
         var automation = new FakeAutomation(Found(), Found(), Found())
@@ -21,13 +21,13 @@ public sealed class GeneratedAppTests
 
         CollectionAssert.AreEqual(new[]
         {
-            "Locate:1", "Mouse", "Keyboard",
-            "Locate:2", "Mouse", "Locate:3", "Mouse"
+            "Locate:1", "Mouse", "Sleep:250", "Keyboard", "Sleep:250",
+            "Locate:2", "Mouse", "Sleep:250", "Locate:3", "Mouse"
         }, events);
     }
 
     [TestMethod]
-    public void GeneratedWorkflowSleepsOnlyBetweenRetries()
+    public void GeneratedWorkflowPreservesRetryWaitsAlongsideTaskWaits()
     {
         var automation = new FakeAutomation(NotFound(), Found(), Found(), Found());
         var sleeps = new List<int>();
@@ -37,7 +37,7 @@ public sealed class GeneratedAppTests
         Assert.AreEqual(4, automation.LocateCalls);
         Assert.AreEqual(3, automation.MouseActions.Count);
         Assert.AreEqual(1, automation.KeyboardInputs);
-        CollectionAssert.AreEqual(new[] { 1000 }, sleeps);
+        CollectionAssert.AreEqual(new[] { 1000, 250, 250, 250 }, sleeps);
     }
 
     [TestMethod]
@@ -97,7 +97,8 @@ public sealed class GeneratedAppTests
         Assert.AreEqual(3 + failures, automation.LocateCalls);
         CollectionAssert.AreEqual(new[] { UiAction.LeftClick, UiAction.RightClick, UiAction.LeftClick }, automation.MouseActions);
         Assert.AreEqual(1, automation.KeyboardInputs);
-        Assert.AreEqual(failures, events.Count(item => item.StartsWith("Sleep:", StringComparison.Ordinal)));
+        Assert.AreEqual(failures, events.Count(item => item == "Sleep:1000"));
+        Assert.AreEqual(3, events.Count(item => item == "Sleep:250"));
         Assert.AreEqual(1, automation.LocatePaths.Skip(target).Take(failures + 1).Distinct().Count());
         for (int call = target + 1; call <= target + failures; call++)
         {
@@ -140,7 +141,9 @@ public sealed class GeneratedAppTests
         Program.RunGeneratedAutomation_SearchCopilot(automation, sleeps.Add);
 
         Assert.AreEqual(target + 8, automation.LocateCalls);
-        CollectionAssert.AreEqual(Enumerable.Repeat(1000, 7).ToArray(), sleeps);
+        int completedTasks = target == 0 ? 0 : target + 1;
+        CollectionAssert.AreEqual(Enumerable.Repeat(250, completedTasks)
+            .Concat(Enumerable.Repeat(1000, 7)).ToArray(), sleeps);
         Assert.AreEqual(target, automation.MouseActions.Count);
         Assert.AreEqual(target == 0 ? 0 : 1, automation.KeyboardInputs);
         Assert.AreEqual(1, automation.LocatePaths.Skip(target).Distinct().Count());
@@ -170,7 +173,8 @@ public sealed class GeneratedAppTests
         Program.RunGeneratedAutomation_SearchCopilot(automation, sleeps.Add);
 
         Assert.AreEqual(failures + 3, automation.LocateCalls);
-        CollectionAssert.AreEqual(Enumerable.Repeat(1000, failures).ToArray(), sleeps);
+        CollectionAssert.AreEqual(Enumerable.Repeat(1000, failures)
+            .Concat(Enumerable.Repeat(250, 3)).ToArray(), sleeps);
         Assert.AreEqual(3, automation.MouseActions.Count);
         Assert.AreEqual(1, automation.KeyboardInputs);
     }
@@ -211,7 +215,8 @@ public sealed class GeneratedAppTests
         Program.RunGeneratedAutomation_SearchCopilot(automation, sleeps.Add);
 
         Assert.AreEqual(9, automation.LocateCalls);
-        CollectionAssert.AreEqual(Enumerable.Repeat(1000, 6).ToArray(), sleeps);
+        CollectionAssert.AreEqual(Enumerable.Repeat(1000, 6)
+            .Concat(Enumerable.Repeat(250, 3)).ToArray(), sleeps);
         Assert.AreEqual(3, automation.MouseActions.Count);
         Assert.AreEqual(1, automation.KeyboardInputs);
     }

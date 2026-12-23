@@ -86,10 +86,12 @@ internal static class Program
             return;
         }
 
+        sleep(250);
         // KeyboardInput VirtualKeys=""copilot"Keys.Return + Keys.Return" CapsLock=False NumLock=False ScrollLock=False
         Console.WriteLine("KeyboardInput VirtualKeys=\"\"copilot\"Keys.Return + Keys.Return\" CapsLock=False NumLock=False ScrollLock=False");
         automation.SendKeyboardInput("AEMBQwBPAU8AUAFQAEkBSQBMAUwATwFPAFQBVAANAQ0=", false, false, false);
 
+        sleep(250);
         // RightClick on Button "Microsoft 365 Copilot - 1 runn" at (28,22)
         Console.WriteLine("RightClick on Button \"Microsoft 365 Copilot - 1 runn\" at (28,22)");
         string json2 = """
@@ -107,6 +109,7 @@ internal static class Program
             return;
         }
 
+        sleep(250);
         // LeftClick on ListItem "Close window" at (79,16)
         Console.WriteLine("LeftClick on ListItem \"Close window\" at (79,16)");
         string json3 = """

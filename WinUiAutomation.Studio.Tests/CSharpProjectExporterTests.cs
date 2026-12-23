@@ -16,7 +16,7 @@ public sealed class CSharpProjectExporterTests
     }
 
     [TestMethod]
-    public void RepeatedTaskStillProducesOneMethodWithoutRecordedDelays()
+    public void RepeatedTaskProducesOneMethodWithMinimumWaitInsteadOfRecordedDelays()
     {
         var task = new RecordedUiTask(EnumUiTaskName.KeyboardInput, "AQID", true, false, true)
         {
@@ -27,11 +27,46 @@ public sealed class CSharpProjectExporterTests
 
         Assert.AreEqual(1, method.Split("internal static void RunGeneratedAutomation").Length - 1);
         Assert.AreEqual(2, method.Split("automation.SendKeyboardInput(\"AQID\", true, true, false);").Length - 1);
-        Assert.IsFalse(method.Contains("sleep(", StringComparison.Ordinal));
+        Assert.AreEqual(1, method.Split("sleep(250);").Length - 1);
+        Assert.IsFalse(method.Contains("3064", StringComparison.Ordinal));
         StringAssert.Contains(method, "sleep ??= Thread.Sleep;");
         Assert.IsFalse(method.Contains("WaitForRecordedTime", StringComparison.Ordinal));
         Assert.IsFalse(method.Contains("Stopwatch", StringComparison.Ordinal));
         Assert.IsFalse(method.Contains("LocateWithRetry", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow(EnumUiTaskName.KeyboardInput)]
+    [DataRow(EnumUiTaskName.MouseWheel)]
+    [DataRow(EnumUiTaskName.LeftClick)]
+    [DataRow(EnumUiTaskName.RightClick)]
+    [DataRow(EnumUiTaskName.LeftDblClick)]
+    [DataRow(EnumUiTaskName.Drag)]
+    [DataRow(EnumUiTaskName.MouseHover)]
+    [DataRow(EnumUiTaskName.DefaultInvoke)]
+    public void EveryTaskHasAWaitBetweenCompleteTaskBlocksOnly(EnumUiTaskName action)
+    {
+        var node = new UiTreeNode(null) { Tag = "Button", Name = "Save" };
+        var task = action == EnumUiTaskName.KeyboardInput
+            ? new RecordedUiTask(action, "AQID", false, false, false)
+            : new RecordedUiTask(new List<UiTreeNode> { node }, action);
+
+        string single = CSharpProjectExporter.GenerateMethod(new[] { task });
+        string repeated = CSharpProjectExporter.GenerateMethod(new[] { task, task, task });
+
+        Assert.IsFalse(single.Contains("sleep(250);", StringComparison.Ordinal));
+        Assert.AreEqual(2, repeated.Split("sleep(250);").Length - 1);
+        int lastLocatedOrder = -1;
+        for (int order = 0; order < 3; order++)
+        {
+            string block = MainWindow.IndentCodeBlock(task.CreateCSCode(order, lastLocatedOrder), "\t");
+            if (order > 0)
+                StringAssert.Contains(repeated, "\tsleep(250);" + Environment.NewLine + block);
+            if (order < 2)
+                StringAssert.Contains(repeated, block + Environment.NewLine + "\tsleep(250);");
+            if (action is not (EnumUiTaskName.KeyboardInput or EnumUiTaskName.MouseWheel))
+                lastLocatedOrder = order;
+        }
     }
 
     [TestMethod]
@@ -111,7 +146,7 @@ public sealed class CSharpProjectExporterTests
         Assert.AreEqual(2, method.Split("automation.PerformMouseAction(UiAction.MouseWheel, default,").Length - 1);
         Assert.IsFalse(method.Contains("LocateWithRetry", StringComparison.Ordinal));
         Assert.IsFalse(method.Contains("located", StringComparison.Ordinal));
-        Assert.IsFalse(method.Contains("sleep(", StringComparison.Ordinal));
+        Assert.AreEqual(1, method.Split("sleep(250);").Length - 1);
     }
 
     [TestMethod]

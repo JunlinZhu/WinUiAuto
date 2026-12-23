@@ -31,6 +31,9 @@ dotnet run -c Release
 The initial placeholder only prints instructions; it does not send input.
 Generated code sends real mouse and keyboard input. Review it before running,
 and re-record or update node paths when the target desktop changes.
+It waits 250 milliseconds between UI tasks, without replaying recorded gaps;
+lookup retries still wait one second between attempts. Regenerate previously
+exported methods to apply the task waits.
 
 To locate Studio without launching it:
 

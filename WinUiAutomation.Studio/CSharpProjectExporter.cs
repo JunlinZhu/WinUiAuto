@@ -51,6 +51,8 @@ namespace WinUiAutomation.Studio
             {
                 RecordedUiTask task = tasks[order];
 
+                if (order > 0)
+                    code.AppendLine("\tsleep(250);");
                 code.AppendLine(MainWindow.IndentCodeBlock(task.CreateCSCode(order, lastLocatedOrder,
                     removeName, removeClassName, removeAutoId), "\t"));
                 if (task.UiTaskName is not (EnumUiTaskName.KeyboardInput or EnumUiTaskName.MouseWheel))

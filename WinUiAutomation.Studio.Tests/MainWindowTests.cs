@@ -9,14 +9,23 @@ namespace WinUiAutomation.Studio.Tests;
 public sealed class MainWindowTests
 {
     [TestMethod]
-    public void ExactMatchOptionsDefaultToOmitSeven()
+    public void ExactMatchOptionsDefaultToOmitOne()
     {
         Assert.IsFalse(MainWindow.MatchName);
-        Assert.IsFalse(MainWindow.MatchClassName);
-        Assert.IsFalse(MainWindow.MatchAutoId);
+        Assert.IsTrue(MainWindow.MatchClassName);
+        Assert.IsTrue(MainWindow.MatchAutoId);
         Assert.IsTrue(MainWindow.OmitName);
-        Assert.IsTrue(MainWindow.OmitClassName);
-        Assert.IsTrue(MainWindow.OmitAutoId);
+        Assert.IsFalse(MainWindow.OmitClassName);
+        Assert.IsFalse(MainWindow.OmitAutoId);
+
+        var node = new UiTreeNode(null)
+        {
+            Tag = "Button", Name = "Save", ClassName = "ButtonClass", AutomationId = "saveButton"
+        };
+        var task = new RecordedUiTask(new List<UiTreeNode> { node }, EnumUiTaskName.LeftClick);
+        using JsonDocument document = JsonDocument.Parse(task.GetJson(
+            MainWindow.OmitName, MainWindow.OmitClassName, MainWindow.OmitAutoId));
+        Assert.AreEqual(1, document.RootElement[0].GetProperty("omit").GetInt32());
     }
 
     [TestMethod]

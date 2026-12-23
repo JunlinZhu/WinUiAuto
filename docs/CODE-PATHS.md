@@ -108,7 +108,7 @@ When normal path resolution and descendant lookup cannot find the leaf, native `
 
 ## 3. Generate UI automation C# code and run the generated code
 
-Studio generates a complete NuGet-backed C# console project containing node paths, locate calls, recorded delays, action calls, and failure handling. The button named `btnGenerateCode` calls `GenerateCSCode`:
+Studio generates a complete NuGet-backed C# console project containing node paths, locate calls, 250 ms inter-task waits, action calls, and failure handling. Recorded gaps are not replayed. The button named `btnGenerateCode` calls `GenerateCSCode`:
 
 ```text
 MainWindow.btnGenerateCsCode_Click
@@ -116,10 +116,11 @@ MainWindow.btnGenerateCsCode_Click
 	 -> stop recording if necessary
 	 -> CSharpProjectExporter.GenerateMethod
 	 -> for each RecordedUiTask
+		-> emit sleep(250) before every task after the first
 		-> RecordedUiTask.CreateCSCode
-		   -> emit description and recorded Thread.Sleep
+		   -> emit description
 		   -> emit node-path raw string
-		   -> emit automation.Locate
+		   -> emit LocateWithRetry (one-second waits between lookup retries)
 		   -> emit Found branch and automation.PerformMouseAction
 		   -> emit failure branch and return
 	 -> choose a .csproj destination in a new or empty folder

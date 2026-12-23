@@ -36,6 +36,7 @@ namespace WinUiAutomation.Studio
         public static Thread s_threadRecorder = null;
         static ManualResetEvent s_eventQuitRecording = new ManualResetEvent(false);
         static ManualResetEvent s_eventRecordNow = new ManualResetEvent(false);
+        static AutoResetEvent s_eventKeyboardInput = new AutoResetEvent(false);
 
         static POINT ptUiWalking = new POINT { X = 0, Y = 0 };
         const int nMinDist = 15;
@@ -120,10 +121,11 @@ namespace WinUiAutomation.Studio
         public static void Init()
         {
             ResetRecordingState();
-            KeyboardEventHandler.s_listRecordedKeycode.Clear();
+            KeyboardEventHandler.ResetRecordingState();
 
             s_eventQuitRecording.Reset();
             s_eventRecordNow.Reset();
+            s_eventKeyboardInput.Reset();
 
             s_threadRecorder = new Thread(RecorderThread);
             s_threadRecorder.IsBackground = true;
@@ -151,8 +153,11 @@ namespace WinUiAutomation.Studio
 
                 s_threadRecorder = null;
             }
+            KeyboardEventHandler.PublishKeyboardInput();
             ResetRecordingState();
         }
+
+        internal static void NotifyKeyboardInput() => s_eventKeyboardInput.Set();
 
         private static bool AreSameRect(RECT rect1, RECT rect2)
         {
@@ -168,24 +173,21 @@ namespace WinUiAutomation.Studio
             POINT pt = new POINT { X = 0, Y = 0 };
             var curProcessId = (uint)Process.GetCurrentProcess().Id;
             bool leftToRoot = MainWindow.s_walkDirection == "Up";
+            WaitHandle[] recordingEvents = { s_eventQuitRecording, s_eventKeyboardInput, s_eventRecordNow };
 
             try
             {
                 while (true)
                 {
-                    bool bStartWalk = s_eventRecordNow.WaitOne();
-
-                    if (KeyboardEventHandler.s_listRecordedKeycode.Count > 0)
-                    {
-                        KeyboardEventHandler.PublishKeyboardInput();
-                    }
+                    int recordingEvent = WaitHandle.WaitAny(recordingEvents);
+                    KeyboardEventHandler.PublishKeyboardInput();
 
                     if (s_eventQuitRecording.WaitOne(0))
                     {
                         break;
                     }
 
-                    if (bStartWalk)
+                    if (recordingEvent == 2)
                     {
                         NativeMethods.GetPhysicalCursorPos(out pt);
                         int dist = Math.Abs(pt.X - ptUiWalking.X) + Math.Abs(pt.Y - ptUiWalking.Y);
@@ -317,7 +319,11 @@ namespace WinUiAutomation.Studio
             lastRecordedUi.DeltaX = delaX;
             lastRecordedUi.DeltaY = deltaY;
             lastRecordedUi.DragGesture = gesture;
-            MainWindow.AddRecordedUi(lastRecordedUi, gesture == null ? null : dragStartedDateTime);
+            lock (s_lockUiPath)
+            {
+                KeyboardEventHandler.PublishKeyboardInput();
+                MainWindow.AddRecordedUi(lastRecordedUi, gesture == null ? null : dragStartedDateTime);
+            }
         }
 
         public static void ResolvePendingWheelTask(int left, int top)
@@ -369,6 +375,7 @@ namespace WinUiAutomation.Studio
 
         public static void LeftMouseDown(int left, int top)
         {
+            KeyboardEventHandler.PublishKeyboardInput();
             CancelHoverTimer();
             ResolvePendingWheelTask(left, top);
 
@@ -390,6 +397,7 @@ namespace WinUiAutomation.Studio
 
         public static void LeftMouseUp(int left, int top)
         {
+            KeyboardEventHandler.PublishKeyboardInput();
             s_eventRecordNow.Reset();
 
             ResolvePendingWheelTask(left, top);
@@ -423,7 +431,7 @@ namespace WinUiAutomation.Studio
                 {
                     if (!RecordedUiTask.LeftClickToDoubleClick())
                     {
-                        CreateUiTask(EnumUiTaskName.LeftDblClick, leftLocal, topLocal, deltaX, deltaY);
+                        CreateUiTask(EnumUiTaskName.LeftClick, leftLocal, topLocal, deltaX, deltaY);
                     }
                 }
                 else
@@ -439,6 +447,7 @@ namespace WinUiAutomation.Studio
 
         public static void RightMouseDown(int left, int top)
         {
+            KeyboardEventHandler.PublishKeyboardInput();
             ResolvePendingWheelTask(left, top);
 
             if (s_mouseState == MouseState.Idle)

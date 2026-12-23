@@ -135,15 +135,14 @@ namespace WinUiAutomation.Studio
         {
             if (nCode < 0
                 || MouseEventHandler.s_threadRecorder == null
-                || MainWindow.s_mainWin.IsRecording == false)
+                || MainWindow.s_mainWin?.IsRecording != true)
             {
                 return NativeMethods.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
             }
 
-            NativeMethods.GetPhysicalCursorPos(out s_pt);
-            IntPtr hwndAtCursor = NativeMethods.WindowFromPoint(s_pt);
-            NativeMethods.GetWindowThreadProcessId(hwndAtCursor, out uint pid);
-            if (pid == s_curProcessId)
+            IntPtr foregroundWindow = NativeMethods.GetForegroundWindow();
+            NativeMethods.GetWindowThreadProcessId(foregroundWindow, out uint pid);
+            if (pid == 0 || pid == s_curProcessId)
             {
                 return NativeMethods.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
             }

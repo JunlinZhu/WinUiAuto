@@ -247,8 +247,7 @@ namespace WinUiAutomation.Studio
     {
         // keyboard state
         public static List<byte> s_listRecordedKeycode = new List<byte>();
-        static int s_keyboardInputTick; // TODO: currently write-only, never read
-        static VirtualKeys s_lastKeyCode = VirtualKeys.VK_RETURN;
+        static VirtualKeys? s_lastKeyCode;
         static bool s_lastKeyDown = false;
         static bool s_bCapsLock = false;
         static bool s_bNumLock = false;
@@ -412,20 +411,17 @@ namespace WinUiAutomation.Studio
         public static void RecordKey(KeyboardEvents keyEvent, VirtualKeys vKey, int scanCode)
         {
             bool bIsKeydown = keyEvent == KeyboardEvents.SystemKeyDown || keyEvent == KeyboardEvents.KeyDown;
-
-            if (s_lastKeyCode == vKey && s_lastKeyDown == bIsKeydown)
-            {
-                return;
-            }
-
-            s_lastKeyDown = bIsKeydown;
-            s_lastKeyCode = vKey;
-
             lock (MouseEventHandler.s_lockUiPath)
             {
+                if (s_lastKeyCode == vKey && s_lastKeyDown == bIsKeydown)
+                {
+                    return;
+                }
+
+                s_lastKeyDown = bIsKeydown;
+                s_lastKeyCode = vKey;
                 if (s_listRecordedKeycode.Count == 0)
                 {
-                    s_keyboardInputTick = Environment.TickCount;
                     s_bCapsLock = (NativeMethods.GetKeyState((int)VirtualKeys.VK_CAPITAL) & 0x0001) != 0;
                     s_bNumLock = (NativeMethods.GetKeyState((int)VirtualKeys.VK_NUMLOCK) & 0x0001) != 0;
                     s_bScrollLock = (NativeMethods.GetKeyState((int)VirtualKeys.VK_SCROLL) & 0x0001) != 0;
@@ -433,6 +429,18 @@ namespace WinUiAutomation.Studio
 
                 s_listRecordedKeycode.Add((byte)(bIsKeydown ? 0 : 1));
                 s_listRecordedKeycode.Add((byte)vKey);
+            }
+
+            MouseEventHandler.NotifyKeyboardInput();
+        }
+
+        internal static void ResetRecordingState()
+        {
+            lock (MouseEventHandler.s_lockUiPath)
+            {
+                s_listRecordedKeycode.Clear();
+                s_lastKeyCode = null;
+                s_lastKeyDown = false;
             }
         }
 
@@ -472,16 +480,18 @@ namespace WinUiAutomation.Studio
                 {
                     lastRecordedUi = RecordedUiTask.s_listRecordedUi.Last();
                 }
-            }
 
-            if (lastRecordedUi != null && lastRecordedUi.UiTaskName == EnumUiTaskName.KeyboardInput)
-            {
-                lastRecordedUi.AppendKeyboardInput(strBase64);
-            }
-            else
-            {
-                var keyboarTask = new RecordedUiTask(EnumUiTaskName.KeyboardInput, strBase64, bCapsLock, bScrollLock, bNumLock);
-                MainWindow.AddRecordedUi(keyboarTask);
+                if (lastRecordedUi != null && lastRecordedUi.UiTaskName == EnumUiTaskName.KeyboardInput &&
+                    lastRecordedUi.CapsLock == bCapsLock && lastRecordedUi.NumLock == bNumLock && lastRecordedUi.ScrollLock == bScrollLock)
+                {
+                    lastRecordedUi.AppendKeyboardInput(strBase64);
+                    MainWindow.NotifyRecordedUiChanged();
+                }
+                else
+                {
+                    var keyboardTask = new RecordedUiTask(EnumUiTaskName.KeyboardInput, strBase64, bCapsLock, bScrollLock, bNumLock);
+                    MainWindow.AddRecordedUi(keyboardTask);
+                }
             }
 
             strBase64 = null;
@@ -489,9 +499,6 @@ namespace WinUiAutomation.Studio
 
         public static void PublishKeyboardInput()
         {
-            string strBase64 = string.Empty;
-            bool bCapsLock, bNumLock, bScrollLock;
-
             lock (MouseEventHandler.s_lockUiPath)
             {
                 if (KeyboardEventHandler.s_listRecordedKeycode.Count == 0)
@@ -499,17 +506,9 @@ namespace WinUiAutomation.Studio
                     return;
                 }
 
-                strBase64 = Convert.ToBase64String(KeyboardEventHandler.s_listRecordedKeycode.ToArray());
-                KeyboardEventHandler.s_listRecordedKeycode.Clear();
-
-                bCapsLock = s_bCapsLock;
-                bNumLock = s_bNumLock;
-                bScrollLock = s_bScrollLock;
-            }
-
-            if (string.IsNullOrEmpty(strBase64) == false)
-            {
-                KeyboardEventHandler.AddKeyboardInputTask(ref strBase64, bCapsLock, bNumLock, bScrollLock);
+                string strBase64 = Convert.ToBase64String(s_listRecordedKeycode.ToArray());
+                AddKeyboardInputTask(ref strBase64, s_bCapsLock, s_bNumLock, s_bScrollLock);
+                s_listRecordedKeycode.Clear();
             }
         }
     }

@@ -16,8 +16,8 @@ namespace WinUiAutomation.Studio
         public static MainWindow s_mainWin = null;
         public static IntPtr s_windowHandle;
         public static bool MatchName { get; set; } = false;
-        public static bool MatchClassName { get; set; } = false;
-        public static bool MatchAutoId { get; set; } = false;
+        public static bool MatchClassName { get; set; } = true;
+        public static bool MatchAutoId { get; set; } = true;
         internal static bool OmitName => !MatchName;
         internal static bool OmitClassName => !MatchClassName;
         internal static bool OmitAutoId => !MatchAutoId;
@@ -189,8 +189,11 @@ namespace WinUiAutomation.Studio
                 }
             }
 
-            NativeMethods.PostMessage(MainWindow.s_windowHandle, (int)UiThreadTask.UpdateTreeView, 0, 0);
+            NotifyRecordedUiChanged();
         }
+
+        internal static void NotifyRecordedUiChanged() =>
+            NativeMethods.PostMessage(s_windowHandle, (int)UiThreadTask.UpdateTreeView, 0, 0);
 
         private void comboBoxRecordedUi_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {

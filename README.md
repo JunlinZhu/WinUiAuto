@@ -36,7 +36,7 @@ The same build sequence is run by [GitHub Actions](.github/workflows/build.yml),
 
 Native projects currently default to Visual Studio 2026's v145 toolset. The explicit v143 override above matches CI and uses the MSVC v143 tools installed alongside Visual Studio 2026; apply it to the solution build as well as the native builds. If using the installed v145 toolset, omit the override consistently. The managed .NET 10 projects require Visual Studio 2026 even when using the older native toolset.
 
-Studio shares the native output folder for x64 and x86 builds. Its clean targets leave the shared `UiAutoLib.dll` to the native project, so Visual Studio's per-project **Rebuild All** does not delete it before dependent projects copy it.
+Studio shares the native output folder for x64 and x86 builds. Its clean targets resolve the native DLL path before filtering clean records and leave the shared `UiAutoLib.dll` to the native project, so Visual Studio's per-project **Rebuild All** does not delete it before dependent projects copy it.
 
 ## Playback and skill format
 
@@ -67,7 +67,7 @@ dotnet run --project .\WinUiAutomation.GeneratedApp.csproj -c Release
 
 The Search/Copilot targets depend on the Windows version and installed apps, so verify or update the recorded paths on the machine where the automation will run. Review generated code before running: it sends real mouse and keyboard input.
 
-Generated C# executes mouse, drag, and keyboard tasks without sleeping for recorded gaps. Only lookup retries wait one second between attempts; no cumulative recorded-time scheduler is used. Rebuild and restart Studio after updating the generator, then regenerate the C# code; previously exported code is not updated automatically.
+Generated C# waits 250 milliseconds between UI tasks, including mouse, drag, keyboard, and mouse-wheel tasks, without replaying recorded gaps. There is no initial or final task wait. Lookup retries still wait one second between attempts; no cumulative recorded-time scheduler is used. Rebuild and restart Studio after updating the generator, then regenerate the C# code; previously exported code is not updated automatically.
 
 Mouse-wheel tasks do not locate an element: they reuse the last successfully located target's bounds, matching runtime playback. If no target precedes the wheel task, they use default bounds. This avoids passing an empty recorded path (`[]`) to native lookup, which rejects it with HRESULT `0x80070057`.
 
