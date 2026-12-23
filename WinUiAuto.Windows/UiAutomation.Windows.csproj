@@ -8,10 +8,10 @@
     <UseWindowsForms>true</UseWindowsForms>
     <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
     <PackageId>UiAutomation.Windows</PackageId>
-    <Version>0.1.5</Version>
+    <Version>0.1.6</Version>
     <Authors>UiAutomation contributors</Authors>
-    <Description>Record, locate, inspect, and automate Windows UI elements using reusable UI node paths. Includes the self-contained x64 Studio recorder and skill runner and a dotnet new app template.</Description>
-    <PackageTags>windows;ui-automation;uiautomation;testing;powershell</PackageTags>
+    <Description>Capture mouse and keyboard input, record Windows UI interactions, and replay workflows by locating UI elements using captured node paths and injecting mouse and keyboard input. Includes the self-contained x64 Studio recorder and skill runner and a dotnet new app template.</Description>
+    <PackageTags>uiautomation;ui-automation;web-automation;ui-recorder;record-and-replay;ui-inspection;ui-testing;ui-automation-generator;automation-skills;winapp;winapp-ui-generator;UIA3;uia3-csharp-wrapper</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>WinUiAuto.png</PackageIcon>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
