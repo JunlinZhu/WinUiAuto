@@ -492,6 +492,8 @@ namespace WinUiAutomation.Studio
                     var keyboardTask = new RecordedUiTask(EnumUiTaskName.KeyboardInput, strBase64, bCapsLock, bScrollLock, bNumLock);
                     MainWindow.AddRecordedUi(keyboardTask);
                 }
+
+                MouseEventHandler.ResetHoverMovement();
             }
 
             strBase64 = null;

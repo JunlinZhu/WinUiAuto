@@ -5,7 +5,7 @@ starter without repository or native C++ project references, use the template in
 the `UiAutomation.Windows` NuGet package:
 
 ```powershell
-dotnet new install UiAutomation.Windows::0.1.5
+dotnet new install UiAutomation.Windows::0.1.6
 dotnet new winui-automation -n MyAutomationApp
 ```
 
