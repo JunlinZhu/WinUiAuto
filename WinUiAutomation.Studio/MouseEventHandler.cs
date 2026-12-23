@@ -40,6 +40,7 @@ namespace WinUiAutomation.Studio
 
         static POINT ptUiWalking = new POINT { X = 0, Y = 0 };
         const int nMinDist = 15;
+        const int MinimumHoverMovement = 100;
         static int moveDist = 0;
 
         static string s_strUiNodePath = null;
@@ -67,7 +68,7 @@ namespace WinUiAutomation.Studio
                     return;
                 }
 
-                if (Volatile.Read(ref moveDist) > 2 * nMinDist)
+                if (Volatile.Read(ref moveDist) >= MinimumHoverMovement)
                 {
                     CreateUiTask(
                         EnumUiTaskName.MouseHover,
@@ -89,7 +90,7 @@ namespace WinUiAutomation.Studio
         {
             lock (s_lockHoverTimer)
             {
-                Interlocked.Exchange(ref moveDist, 0);
+                ResetHoverMovement();
                 hoverTimer?.Dispose();
                 hoverTimerGeneration++;
                 hoverTimer = new Timer(hoverTimerCallback, hoverTimerGeneration, 2000, Timeout.Infinite);
@@ -100,7 +101,7 @@ namespace WinUiAutomation.Studio
         {
             lock (s_lockHoverTimer)
             {
-                Interlocked.Exchange(ref moveDist, 0);
+                ResetHoverMovement();
                 hoverTimer?.Dispose();
                 hoverTimer = null;
                 hoverTimerGeneration++;
@@ -158,6 +159,8 @@ namespace WinUiAutomation.Studio
         }
 
         internal static void NotifyKeyboardInput() => s_eventKeyboardInput.Set();
+
+        internal static void ResetHoverMovement() => Interlocked.Exchange(ref moveDist, 0);
 
         private static bool AreSameRect(RECT rect1, RECT rect2)
         {

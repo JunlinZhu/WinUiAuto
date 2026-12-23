@@ -34,6 +34,151 @@ public sealed class MouseEventHandlerTests
     }
 
     [TestMethod]
+    [DataRow(0, false)]
+    [DataRow(15, false)]
+    [DataRow(16, false)]
+    [DataRow(30, false)]
+    [DataRow(31, false)]
+    [DataRow(99, false)]
+    [DataRow(100, true)]
+    [DataRow(101, true)]
+    public void HoverRequiresAtLeast100PixelsOfMovement(int distance, bool expectedHover)
+    {
+        StartHoverTimerForTest();
+
+        MouseEventHandler.MouseMove(110 + distance, 220);
+        InvokeHoverTimerForTest();
+
+        Assert.AreEqual(expectedHover ? 1 : 0, RecordedUiTask.s_listRecordedUi.Count);
+        if (expectedHover)
+        {
+            Assert.AreEqual(EnumUiTaskName.MouseHover, RecordedUiTask.s_listRecordedUi.Single().UiTaskName);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(15)]
+    [DataRow(16)]
+    public void SmallMovementReturningToTheStartDoesNotCreateHover(int distance)
+    {
+        StartHoverTimerForTest();
+
+        MouseEventHandler.MouseMove(110 + distance, 220);
+        MouseEventHandler.MouseMove(110, 220);
+        InvokeHoverTimerForTest();
+
+        Assert.AreEqual(0, RecordedUiTask.s_listRecordedUi.Count);
+    }
+
+    [TestMethod]
+    public void HoverUsesCumulativeMovementRatherThanNetDisplacement()
+    {
+        StartHoverTimerForTest();
+
+        MouseEventHandler.MouseMove(135, 220);
+        MouseEventHandler.MouseMove(135, 245);
+        MouseEventHandler.MouseMove(110, 245);
+        InvokeHoverTimerForTest();
+        Assert.AreEqual(0, RecordedUiTask.s_listRecordedUi.Count);
+
+        MouseEventHandler.MouseMove(110, 220);
+        InvokeHoverTimerForTest();
+
+        Assert.AreEqual(EnumUiTaskName.MouseHover, RecordedUiTask.s_listRecordedUi.Single().UiTaskName);
+    }
+
+    [TestMethod]
+    public void HoverDoesNotRepeatForTheSameElementRectangle()
+    {
+        StartHoverTimerForTest();
+        MouseEventHandler.s_hoverRect = MouseEventHandler.s_rectCursor;
+
+        MouseEventHandler.MouseMove(210, 220);
+        InvokeHoverTimerForTest();
+
+        Assert.AreEqual(0, RecordedUiTask.s_listRecordedUi.Count);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void KeyboardTasksResetCumulativeHoverMovement(bool appendToExistingTask)
+    {
+        if (appendToExistingTask)
+        {
+            KeyboardEventHandler.RecordKey(KeyboardEvents.KeyDown, VirtualKeys.A, 0);
+            KeyboardEventHandler.RecordKey(KeyboardEvents.KeyUp, VirtualKeys.A, 0);
+            KeyboardEventHandler.PublishKeyboardInput();
+        }
+        StartHoverTimerForTest();
+        MouseEventHandler.MouseMove(210, 220);
+
+        KeyboardEventHandler.RecordKey(KeyboardEvents.KeyDown, VirtualKeys.B, 0);
+        KeyboardEventHandler.RecordKey(KeyboardEvents.KeyUp, VirtualKeys.B, 0);
+        KeyboardEventHandler.PublishKeyboardInput();
+
+        Assert.AreEqual(0, typeof(MouseEventHandler)
+            .GetField("moveDist", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null));
+        InvokeHoverTimerForTest();
+        RecordedUiTask keyboardTask = RecordedUiTask.s_listRecordedUi.Single();
+        Assert.AreEqual(EnumUiTaskName.KeyboardInput, keyboardTask.UiTaskName);
+        byte[] expectedKeys = appendToExistingTask
+            ? [0, 0x41, 1, 0x41, 0, 0x42, 1, 0x42]
+            : [0, 0x42, 1, 0x42];
+        CollectionAssert.AreEqual(expectedKeys, Convert.FromBase64String(keyboardTask.Base64Text));
+
+        MouseEventHandler.MouseMove(260, 220);
+        InvokeHoverTimerForTest();
+        Assert.AreEqual(1, RecordedUiTask.s_listRecordedUi.Count);
+
+        MouseEventHandler.MouseMove(310, 220);
+        InvokeHoverTimerForTest();
+        CollectionAssert.AreEqual(new[] { EnumUiTaskName.KeyboardInput, EnumUiTaskName.MouseHover },
+            RecordedUiTask.s_listRecordedUi.Select(task => task.UiTaskName).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(null)]
+    [DataRow("")]
+    public void EmptyKeyboardInputDoesNotResetHoverMovement(string? input)
+    {
+        StartHoverTimerForTest();
+        MouseEventHandler.MouseMove(210, 220);
+
+        KeyboardEventHandler.AddKeyboardInputTask(ref input, false, false, false);
+        KeyboardEventHandler.PublishKeyboardInput();
+        InvokeHoverTimerForTest();
+
+        Assert.AreEqual(EnumUiTaskName.MouseHover, RecordedUiTask.s_listRecordedUi.Single().UiTaskName);
+    }
+
+    private static void StartHoverTimerForTest()
+    {
+        MouseEventHandler.s_hoverRect = default;
+        typeof(MouseEventHandler).GetField("leftMove", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, 110);
+        typeof(MouseEventHandler).GetField("topMove", BindingFlags.Static | BindingFlags.NonPublic)!.SetValue(null, 220);
+        typeof(MouseEventHandler).GetMethod("StartHoverTimer", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null);
+        StopHoverTimerSchedulingForTest();
+    }
+
+    private static void InvokeHoverTimerForTest()
+    {
+        var callback = (TimerCallback)typeof(MouseEventHandler)
+            .GetField("hoverTimerCallback", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        object generation = typeof(MouseEventHandler)
+            .GetField("hoverTimerGeneration", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        callback(generation);
+        StopHoverTimerSchedulingForTest();
+    }
+
+    private static void StopHoverTimerSchedulingForTest()
+    {
+        var timer = (Timer?)typeof(MouseEventHandler)
+            .GetField("hoverTimer", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null);
+        timer?.Change(Timeout.Infinite, Timeout.Infinite);
+    }
+
+    [TestMethod]
     public void StationaryClicksKeepBufferedKeyboardTasksInRecordedOrder()
     {
         KeyboardEventHandler.RecordKey(KeyboardEvents.KeyDown, VirtualKeys.A, 0);

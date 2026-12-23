@@ -55,6 +55,19 @@ MouseKeyboardHook keyboard callback
 
 The node path is therefore captured by the native UI Automation layer, while the Studio model and tree are built after the input event is converted into a `RecordedUiTask`.
 
+Hover recording starts a two-second timer when an idle mouse captures a changed
+element rectangle outside Studio. The timer resets cumulative movement; a hover
+task then requires at least 100 pixels of accumulated movement, measured as
+`abs(deltaX) + abs(deltaY)` for accepted mouse moves. The existing 15-pixel
+movement filter for path capture is unchanged. Insufficient movement retries
+after 500 milliseconds, and the same rectangle as the last hover is suppressed.
+A single 15- or 16-pixel movement, including a return to the starting point,
+does not meet the hover threshold. Repeated movements can still accumulate to
+100 pixels; this is a cumulative distance threshold, not net displacement.
+Recording a keyboard task, including appending input to an existing keyboard
+task, atomically resets cumulative movement to zero without cancelling the hover
+timer. Empty keyboard input does not reset movement.
+
 Left-button drags freeze the node path, bounds, and start position at press time.
 `MouseMove` records relative positions with monotonic elapsed milliseconds;
 `LeftMouseUp` stores these samples and the full press-to-release duration in
