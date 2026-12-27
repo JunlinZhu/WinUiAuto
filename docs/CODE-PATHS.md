@@ -55,15 +55,21 @@ MouseKeyboardHook keyboard callback
 
 The node path is therefore captured by the native UI Automation layer, while the Studio model and tree are built after the input event is converted into a `RecordedUiTask`.
 
+Native hover playback ignores recorded offsets and traces one clockwise circle
+around the live rectangle's center over 500 ms, then returns to the center.
+The radius is 70% of the available center-to-edge distance, rounded to the
+nearest pixel, with a two-pixel minimum where space permits. The cursor stays
+centered if no circle fits. WinApp scripts use the CLI's stationary 500 ms hover.
+
 Hover recording starts a two-second timer when an idle mouse captures a changed
 element rectangle outside Studio. The timer resets cumulative movement; a hover
-task then requires at least 100 pixels of accumulated movement, measured as
-`abs(deltaX) + abs(deltaY)` for accepted mouse moves. The existing 15-pixel
-movement filter for path capture is unchanged. Insufficient movement retries
-after 500 milliseconds, and the same rectangle as the last hover is suppressed.
-A single 15- or 16-pixel movement, including a return to the starting point,
-does not meet the hover threshold. Repeated movements can still accumulate to
-100 pixels; this is a cumulative distance threshold, not net displacement.
+task requires 100 pixels of accumulated movement when both dimensions exceed
+100 pixels. Otherwise the threshold is `(width + height) * 0.67`, rounded up
+to a whole pixel without a cap. Empty rectangles do not trigger a hover.
+Movement accumulates `abs(deltaX) + abs(deltaY)` for accepted mouse moves,
+not net displacement. The 15-pixel movement filter is unchanged. Insufficient
+movement retries after 500 milliseconds, and the same rectangle as the last
+hover is suppressed.
 Recording a keyboard task, including appending input to an existing keyboard
 task, atomically resets cumulative movement to zero without cancelling the hover
 timer. Empty keyboard input does not reset movement.
@@ -118,6 +124,8 @@ through the recorded sample times and final dwell, polling cancellation and
 releasing the button on completion, cancellation, or input failure. Legacy drags
 without a gesture continue through `MouseTask`. Playback starts the next task's
 gap after a timed drag finishes rather than deducting the gesture's duration.
+
+When a Chromium `RootView` does not enumerate a recorded `Chrome_WidgetWin_1` menu popup, native lookup checks visible popup HWNDs owned by the live host window. The popup must report the matched `RootView` as its UIA parent. This fallback requires one visible named `MenuItemView` with the recorded menu ancestry; it does not move the pointer or substitute a sibling by position.
 
 When normal path resolution and descendant lookup cannot find the leaf, native `FindUiByPath::FindElement` returns the resolved immediate parent with `S_OK` if the recorded parent and leaf have identical, nonempty `x`, `y`, `w`, and `h` rectangles. The returned rectangle and element state describe the live parent; highlighting uses the fallback color. Missing geometry, unequal rectangles, unresolved intermediate nodes, and cancellation do not use this fallback.
 

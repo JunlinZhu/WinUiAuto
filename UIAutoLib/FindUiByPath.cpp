@@ -452,6 +452,62 @@ std::vector<ComPtr<IUIAutomationElement>> FindUiByPath::FindMatchingChildren(
     return ordered;
 }
 
+bool FindUiByPath::FindOwnedMenuItem(IUIAutomationElement* rootView,
+    const std::vector<NodeSegment>& segments, size_t popupIndex, ComPtr<IUIAutomationElement>& outElement)
+{
+    // WebView can expose the popup's parent without listing the popup as its child.
+    ComPtr<IUIAutomationElement> host;
+    UIA_HWND handle{};
+    if (FAILED(m_pRawWalker->GetParentElement(rootView, &host)) || !host ||
+        FAILED(host->get_CurrentNativeWindowHandle(&handle)) || !handle) return false;
+    HWND owner = ::GetAncestor(reinterpret_cast<HWND>(handle), GA_ROOT);
+    if (!owner) return false;
+
+    ComPtr<IUIAutomationCondition> all;
+    if (FAILED(m_pUIA6->CreateTrueCondition(&all))) return false;
+    ComPtr<IUIAutomationElement> match;
+    HWND hwnd = nullptr;
+    while ((hwnd = ::FindWindowExW(nullptr, hwnd, segments[popupIndex].className.c_str(), nullptr)) != nullptr) {
+        if (g_abortLocateUiByPath.load(std::memory_order_acquire)) return false;
+        if (!::IsWindowVisible(hwnd) || ::GetWindow(hwnd, GW_OWNER) != owner) continue;
+
+        ComPtr<IUIAutomationElement> popup, parent;
+        BOOL same = FALSE;
+        if (FAILED(m_pUIA6->ElementFromHandle(hwnd, &popup)) || !popup ||
+            FAILED(m_pRawWalker->GetParentElement(popup.Get(), &parent)) || !parent ||
+            FAILED(m_pUIA6->CompareElements(parent.Get(), rootView, &same)) || !same) continue;
+
+        ComPtr<IUIAutomationElementArray> items;
+        int count = 0;
+        if (FAILED(popup->FindAll(TreeScope_Descendants, all.Get(), &items)) || !items ||
+            FAILED(items->get_Length(&count)) || count > kMaxSiblingScan) return false;
+        for (int i = 0; i < count; ++i) {
+            if (g_abortLocateUiByPath.load(std::memory_order_acquire)) return false;
+            ComPtr<IUIAutomationElement> item;
+            if (FAILED(items->GetElement(i, &item)) || !item) return false;
+            ComPtr<IUIAutomationElement> current = item;
+            for (size_t j = segments.size(); j-- > popupIndex;) {
+                CONTROLTYPEID type = 0;
+                if (FAILED(current->get_CurrentControlType(&type)) || GetControlTypeName(type) != segments[j].controlTypeName ||
+                    !ElementMatchesAttributes(current.Get(), segments[j], false, j == segments.size() - 1, 0, 0)) break;
+                if (j == popupIndex) {
+                    if (FAILED(m_pUIA6->CompareElements(current.Get(), popup.Get(), &same)) || !same) break;
+                    BOOL offscreen = TRUE;
+                    if (FAILED(item->get_CurrentIsOffscreen(&offscreen)) || offscreen) break;
+                    if (match) return false;
+                    match = item;
+                    break;
+                }
+                ComPtr<IUIAutomationElement> next;
+                if (FAILED(m_pRawWalker->GetParentElement(current.Get(), &next)) || !next) break;
+                current = next;
+            }
+        }
+    }
+    outElement = match;
+    return match != nullptr;
+}
+
 bool FindUiByPath::FindLeafByDescendantSearch(
     IUIAutomationElement* pParent,
     const std::vector<NodeSegment>& segments,
@@ -459,6 +515,15 @@ bool FindUiByPath::FindLeafByDescendantSearch(
     ComPtr<IUIAutomationElement>& outElement)
 {
     if (!pParent || !m_pUIA6 || firstSegment >= segments.size()) return false;
+
+    if (firstSegment > 0 && firstSegment + 1 < segments.size() &&
+        segments[firstSegment - 1].className == L"RootView" &&
+        segments[firstSegment].className == L"Chrome_WidgetWin_1" &&
+        segments[firstSegment + 1].className == L"MenuHostRootView" &&
+        segments.back().controlTypeName == L"MenuItem" && segments.back().className == L"MenuItemView") {
+        // Never substitute another command after name omission.
+        return !segments.back().name.empty() && FindOwnedMenuItem(pParent, segments, firstSegment, outElement);
+    }
 
     RECT rectParent;
     pParent->get_CurrentBoundingRectangle(&rectParent);

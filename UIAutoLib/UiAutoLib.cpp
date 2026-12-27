@@ -118,7 +118,7 @@ UIAUTOLIB_CAPI void WINAPI MouseTask(_In_ LPWSTR plTaskName, _In_  RECT rect, _I
     }
     else if (wcscmp(plTaskName, L"MouseHover") == 0)
     {
-        UiPlayer::MouseHover(rect, offsetX, offsetY);
+        UiPlayer::MouseHover(rect);
     }
 }
 

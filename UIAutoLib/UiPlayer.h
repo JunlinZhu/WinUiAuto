@@ -18,7 +18,7 @@ public:
     static void Drag(RECT rect, int offsetLeft, int offsetTop, int deltaX, int deltaY);
     static HRESULT DragTimed(RECT rect, int offsetLeft, int offsetTop, const UiDragPoint* points, int count, int durationMilliseconds);
     static void Wheel(RECT rect, int offsetLeft, int offsetTop, int deltaX, int deltaY);
-    static void MouseHover(RECT rect, int offsetLeft, int offsetTop);
+    static void MouseHover(RECT rect);
     static void SendText(BSTR encodedText, BOOL isCapsLockOn, BOOL isNumLockOn, BOOL isScrollLockOn);
 
 private:

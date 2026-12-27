@@ -107,6 +107,47 @@ namespace UiAutoLibTests
     TEST_CLASS(UiDragTests)
     {
     public:
+        TEST_METHOD(HoverCirclesLiveCenterForHalfASecondAndReturnsToCenter)
+        {
+            DragWindow target;
+            Assert::IsNotNull(target.window);
+            const RECT bounds{ 210, 180, 230, 200 };
+            SetCursorPos(220, 190);
+            const auto start = GetTickCount64();
+            auto hover = std::async(std::launch::async, [bounds] { UiPlayer::MouseHover(bounds); });
+            int sides = 0;
+            POINT point{};
+            while (hover.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready) {
+                Assert::IsTrue(GetCursorPos(&point) != FALSE);
+                constexpr LONG expectedRadius = 6; // 70% of 9 available pixels, rounded.
+                const LONG dx = point.x - 220;
+                const LONG dy = point.y - 190;
+                Assert::IsTrue(abs(dx) <= expectedRadius && abs(dy) <= expectedRadius);
+                if (dx == expectedRadius) sides |= 1;
+                if (dy == expectedRadius) sides |= 2;
+                if (dx == -expectedRadius) sides |= 4;
+                if (dy == -expectedRadius) sides |= 8;
+            }
+            hover.get();
+            const auto elapsed = GetTickCount64() - start;
+            Assert::IsTrue(elapsed >= 480 && elapsed < 750);
+            Assert::AreEqual(15, sides);
+            Assert::IsTrue(GetCursorPos(&point) && point.x == 220 && point.y == 190);
+        }
+
+        TEST_METHOD(HoverStaysInsideOnePixelTarget)
+        {
+            DragWindow target;
+            Assert::IsNotNull(target.window);
+            SetCursorPos(215, 185);
+            auto hover = std::async(std::launch::async, [] { UiPlayer::MouseHover({ 215, 185, 216, 186 }); });
+            do {
+                POINT point{};
+                Assert::IsTrue(GetCursorPos(&point) && point.x == 215 && point.y == 185);
+            } while (hover.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready);
+            hover.get();
+        }
+
         TEST_METHOD(TimedDragPreservesHeldButtonEdgeScrolling)
         {
             DragWindow target;

@@ -40,7 +40,6 @@ namespace WinUiAutomation.Studio
 
         static POINT ptUiWalking = new POINT { X = 0, Y = 0 };
         const int nMinDist = 15;
-        const int MinimumHoverMovement = 100;
         static int moveDist = 0;
 
         static string s_strUiNodePath = null;
@@ -68,7 +67,10 @@ namespace WinUiAutomation.Studio
                     return;
                 }
 
-                if (Volatile.Read(ref moveDist) >= MinimumHoverMovement)
+                int width = s_rectCursor.Right - s_rectCursor.Left;
+                int height = s_rectCursor.Bottom - s_rectCursor.Top;
+                decimal minimumMovement = Math.Min(width, height) > 100 ? 100 : (width + height) * 0.67m;
+                if (width > 0 && height > 0 && Volatile.Read(ref moveDist) >= minimumMovement)
                 {
                     CreateUiTask(
                         EnumUiTaskName.MouseHover,
