@@ -44,10 +44,18 @@ launch tasks; it must contain at least two tasks.
 The host resolves each node to its full recorded target, reuses the recorded
 offsets and timing, and saves `GeneratedSkills\<model>__<expression>_<timestamp>.winui-skill.json`
 under the working directory. It then **automatically starts Studio** with that
-file as its single argument, lets Studio write to the inherited console streams,
+file followed by `--fast-playback`, lets Studio write to the inherited console streams,
 and returns the runner's exit code. Filename components are sanitized, and the
 timestamp uses `yyyy_MM_dd_HH_mm_ss`.
 No confirmation prompt or MCP server is involved.
+
+Calculator playback uses a 100 ms stable-bounds interval instead of Studio's default
+1,000 ms, reducing the wait before each button click. Both stability checks, locate
+retries, the initial delay, recorded task timing, and the 200 ms post-action wait
+are retained. Other Studio launches keep their defaults unless explicitly passed
+`--fast-playback`. Rebuild Studio before running this updated sample. These configured
+waits do not establish a measured end-to-end speedup or guarantee correctness on
+every desktop; verify repeated digits and menu transitions on your machine.
 
 ## Requirements
 

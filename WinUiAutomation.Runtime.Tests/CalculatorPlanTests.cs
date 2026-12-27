@@ -11,6 +11,19 @@ namespace WinUiAutomation.Runtime.Tests;
 public sealed class CalculatorPlanTests
 {
     [TestMethod]
+    public void StudioLaunchRequestsFastPlaybackAndPreservesPathsWithSpaces()
+    {
+        const string runner = @"C:\Studio folder\WinUiAutomation.Studio.exe";
+        const string skillPath = @"C:\skills folder\Calculator.winui-skill.json";
+
+        var info = Program.CreateStudioStartInfo(runner, skillPath);
+
+        Assert.AreEqual(runner, info.FileName);
+        Assert.IsFalse(info.UseShellExecute);
+        CollectionAssert.AreEqual(new[] { skillPath, "--fast-playback" }, info.ArgumentList.ToArray());
+    }
+
+    [TestMethod]
     public void LocalOptionSelectsOllamaEvenWhenRemoteSettingsAreProvided()
     {
         Program.ModelConnection connection = Program.ResolveModelConnection(

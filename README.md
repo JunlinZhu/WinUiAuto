@@ -57,7 +57,7 @@ The generated C# sample in [`templates/WinUiAutomation.GeneratedApp/Program.cs`]
 5. Right-click the taskbar button **Microsoft 365 Copilot - 1 running window pinned**.
 6. Left-click **Close window** in the context menu.
 7. Click **Stop recording**.
-8. Click **C#** and save `WinUiAutomation.GeneratedApp.csproj` in a new or empty folder. Studio creates the project with a matching `UiAutomation.Windows` NuGet package reference and a complete `Program.cs`, including the recorded method, adapter, interface, and STA entry point. Existing project or `Program.cs` files are not overwritten.
+8. Click **C#** and save `WinUiAutomation.GeneratedApp.csproj`. Studio creates the project with a matching `UiAutomation.Windows` NuGet package reference and a complete `Program.cs`, including the recorded method, adapter, interface, and STA entry point. You can reuse a folder: Studio asks before replacing the selected project or `Program.cs` and leaves other files alone. **C#**, **Skill**, and **WinApp** share Windows' last-used folder history, defaulting to your Documents folder.
 9. Studio opens the `.csproj` using its Windows file association (normally Visual Studio) and also copies the generated method to the clipboard. Opening the project does not run the recording. Review the source and add custom logic if needed. The generated project requires the .NET 10 SDK; restore downloads the package and its native runtime assets.
 10. From the saved project directory, run the generated app:
 
@@ -71,7 +71,7 @@ Generated C# waits 250 milliseconds between UI tasks, including mouse, drag, key
 
 Mouse-wheel tasks do not locate an element: they reuse the last successfully located target's bounds, matching runtime playback. If no target precedes the wheel task, they use default bounds. This avoids passing an empty recorded path (`[]`) to native lookup, which rejects it with HRESULT `0x80070057`.
 
-If an element is not found or lookup throws `UiAutomationException`, generated C# retries its lookup up to seven times after the initial attempt (eight attempts total), waiting one second before each retry. Lookup exceptions and retries are logged. It stops retrying as soon as the element is found and stops playback if all attempts return unsuccessful results. An exception on the final attempt propagates, as do unrelated exceptions on any attempt.
+Generated C# rechecks a found element after 200 ms until two consecutive rectangles match. A miss or `UiAutomationException` resets the comparison and waits one second before retrying. All checks share eight attempts per target. At the limit, playback uses the last result, stopping if the element was not found. Lookup exceptions and retries are logged. An exception on the final attempt propagates, as do unrelated exceptions on any attempt.
 
 ### 2. Save an automation skill and use it in an AI workflow
 
@@ -94,6 +94,11 @@ The MCP server provides the execution tools; the AI client supplies the model an
 ### 3. Run a saved skill from PowerShell or Command Prompt
 
 An AI client with permission to execute local commands can run Studio as a console skill runner:
+
+Usage: `WinUiAutomation.Studio.exe <path-to-skill.json> [--fast-playback]`.
+The optional `--fast-playback` flag reduces the stable-bounds interval from 1,000 ms
+to 100 ms while retaining both checks, locate retries, and other playback timing.
+The Calculator sample supplies this flag; normal skill playback keeps its defaults.
 
 ```powershell
 $runner = Start-Process .\x64\Release\WinUiAutomation.Studio.exe -ArgumentList '"C:\skills\SearchCopilot.winui-skill.json"' -NoNewWindow -Wait -PassThru
@@ -139,7 +144,13 @@ This is a key-based preview, not reconstructed layout/IME text; layout-dependent
 remain named keys. The executable commands retain the original virtual keys.
 Comments respect selector omissions and keep multiline labels on a single comment line.
 Left-clicks, double-clicks, and hover normally use element selectors directly and act at
-the element center. Right-clicks resolve the selected element's live bounds and retain
+the element center. Primary clicks on Chromium YouTube video-tile groups with a retained
+exact `ytLockupViewModelHost` class token and nonempty `content-id-` token use exact UIA
+invocation instead. A uniquely matched recorded tile may be offscreen in a horizontal
+row; its content identity, window, and root constraints remain intact. Missing or
+ambiguous tiles and failed invocation stop playback without another video or pointer
+fallback. Omitting class matching disables this special handling.
+Right-clicks resolve the selected element's live bounds and retain
 the recorded pointer offset with `--at`, so a context menu opens at the recorded content
 (for example, selected message text) rather than the document center. Failed lookups,
 invalid bounds, and offsets outside the live target stop playback before input.
@@ -168,6 +179,11 @@ override is supplied. Exactly one class match with a usable HWND is required; mi
 or ambiguous matches stop playback. Window classes remain available for window
 discovery independently of the element class-omission checkbox. A global `-App`
 override still applies to every task and is generally unsuitable for cross-app recordings.
+When recorded app discovery returns no windows, exports try an exact recorded
+window-title/class match against all windows and require exactly one result with
+a valid HWND. This handles desktop Copilot when process-first lookup selects a
+headless `copilot.exe`. Explicit `-App` overrides, native errors, and ambiguous
+app discovery do not use this fallback.
 Locating an unnamed window does not recover a meaningful element from a full-screen
 input pane: its selector click still targets the pane center, not the recorded location.
 Re-record such clicks against an actionable element for coordinate-free replay.
@@ -176,13 +192,28 @@ slug, retained type/class filters, and the explicit HWND without resolving `--ro
 The recorded root still constrains discovery. Plain AutomationId/name targets, non-slug
 results, and app-scoped actions retain their root. Winapp still checks action-target
 uniqueness and freshness; missing, stale, or ambiguous identities are not substituted.
+Primary clicks on Chromium native `MenuItemView` menu commands use
+`winapp ui invoke --action invoke` instead of simulated mouse input, avoiding popup
+foreground activation. Recorded window/root/type/class constraints still apply;
+unsupported invocation or native failures stop playback without a click fallback.
+Other clicks, including right-clicks and double-clicks, keep their pointer behavior.
+Primary clicks on Chromium YouTube ad buttons (`ytp-skip-ad-button`) prefer the
+recorded name over indexed AutomationIds such as `skip-button:2`, unless names
+are omitted. They wait up to 7,000 ms for availability before clicking, retaining
+window/root/type/class constraints. A missing or not-yet-skippable ad still stops
+playback with an explicit error; the task is not silently skipped. Other controls
+retain their existing selector preference and do not receive this extra wait.
 These optimizations do not reproduce Studio's native path-directed locator:
 winapp still performs separate process launches and selector lookups for searches and actions.
 Live selector
 resolution requires `isOffscreen: false`, so hidden browser-tab trees do not compete
 with the visible target. Search failures include the app, ancestor, and native JSON
-diagnostic output instead of only an exit code. Missing or
-still-ambiguous roots stop playback rather than selecting the first match.
+diagnostic output instead of only an exit code. A confirmed empty ancestor search
+(including WinApp's exit-1 JSON no-match result) warns and tries the next farther
+recorded ancestor in the same window. The action target must still match uniquely
+within the resolved root. If no recorded root can be resolved, or the root or target
+remains ambiguous, playback stops rather than selecting the first match. Other CLI
+failures are not treated as missing ancestors.
 Shell desktop icons instead prefer the
 recorded name because their indexed AutomationIds can change with icon ordering. Their
 desktop root filter is omitted because winapp can match multiple elements for `1` or
@@ -217,11 +248,22 @@ uses this submit delay; modified Enter and non-final Enter keep their original s
 Recorded lock-key states are applied before and after keyboard input. System shortcuts
 are not opted into automatically; pass `-AllowSystemKeys` only after reviewing them.
 Keyboard layout must match the recording, and left/right modifier distinctions are
-not retained by winapp's chord syntax.
+not retained by winapp's chord syntax. Normal typing overlap (including releasing Shift
+before the letter or pressing the next letter before releasing the previous one) is
+exported in key-down order with the modifiers held at each press. Overlapping key
+hold/release timing is not preserved; use Skill playback when that timing matters.
+
+Timed drags export as a single `winapp ui drag` using the last sampled displacement,
+the delay before the first sample (`--hold-ms`), and the full recorded drag duration
+(`--dwell-ms`). WinApp waits that long at the destination in addition to the initial
+hold and movement. Each timed drag emits a runtime warning: WinApp approximates
+the movement between endpoints and cannot preserve intermediate samples, pauses, or
+movement duration. Use C# export or Skill playback for exact timed paths, including
+edge-held auto-scroll. Legacy drags retain their 300 ms start/end pauses.
 
 Full node-path positions and arbitrary ancestor chains have no equivalent in winapp;
 ambiguous or missing selectors fail instead of selecting an arbitrary match. Unsupported
-actions, targets without a usable AutomationId/name, malformed/unbalanced or overlapping held keys, and
+actions, targets without a usable AutomationId/name, malformed/unbalanced or repeated held keys, and
 wheel deltas that are not whole 120-unit notches prevent export with an error. Wheel
 scrolling targets the element center rather than the recorded pointer offset and does
 not preserve the native wheel-event subdivision. Every CLI failure stops the script.

@@ -35,7 +35,11 @@ PlaybackResult result = playback.Play(sequence, cancellationToken: cancellationT
 
 `PlaybackOptions` controls the initial delay, locate retries, stable-bounds checks, post-action delay, maximum recorded task delay, and same-bounds parent fallback. Recorded task delays are capped at 30 seconds by default so long recorder idle periods do not stall playback. `PlaybackResult` reports each task as succeeded, not found, unstable, or canceled. Use `IAutomationDriver` to test workflows without a live desktop.
 
+Location waits `LocateRetry.Delay` after a miss and 200 ms after a hit until two consecutive hits have identical bounds or `LocateRetry.MaxAttempts` is reached. A miss resets the comparison. A found result still goes through the separate `Stability` checks before input.
+
 Pass `taskCompleted` to `Play` to receive each task result synchronously on the playback thread, before playback advances to the next task. This includes failed and canceled tasks. Callback exceptions propagate to the caller.
+
+`InterTaskDelay` adds a cancellable wait before each task except the first, after the previous task and its callback finish. It defaults to zero and applies to every action and failed lookup. Set `MaximumTaskDelay` to zero to ignore recorded gaps. Studio playback uses these options for fixed 250 ms task spacing and eight locate attempts with 1,000 ms retry waits; other callers keep their existing defaults.
 
 ## Versioned skill JSON
 

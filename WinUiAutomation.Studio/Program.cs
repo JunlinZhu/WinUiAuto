@@ -16,12 +16,18 @@ namespace WinUiAutomation.Studio
         public static int Main(string[] args)
         {
             NativeMethods.SetProcessDPIAware();
-            if (HasSkillFileArgument(args))
+            if (HasSkillFileArgument(args) || Array.IndexOf(args, "--fast-playback") >= 0)
             {
                 InitializeConsole();
-                if (args.Length != 1)
+                PlaybackOptions playbackOptions;
+                try
                 {
-                    Console.Error.WriteLine("Usage: WinUiAutomation.Studio.exe <path-to-skill.json>");
+                    playbackOptions = ParsePlaybackOptions(args);
+                }
+                catch (ArgumentException exception)
+                {
+                    Console.Error.WriteLine(exception.Message);
+                    Console.Error.WriteLine("Usage: WinUiAutomation.Studio.exe <path-to-skill.json> [--fast-playback]");
                     return 2;
                 }
 
@@ -31,6 +37,7 @@ namespace WinUiAutomation.Studio
                     using var automation = new WinUiAutomation();
                     SkillRunResult result = new AutomationSkillRunner(automation).Run(
                         skill,
+                        playbackOptions,
                         taskCompleted: task => Console.WriteLine(FormatTaskResult(task)));
                     foreach (CompletionAssertionResult assertion in result.CompletionAssertions)
                     {
@@ -71,6 +78,17 @@ namespace WinUiAutomation.Studio
         internal static bool HasSkillFileArgument(string[] args)
         {
             return Array.Exists(args, arg => arg.EndsWith("skill.json", StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal static PlaybackOptions ParsePlaybackOptions(string[] args)
+        {
+            if (args.Length is < 1 or > 2 || !args[0].EndsWith("skill.json", StringComparison.OrdinalIgnoreCase)
+                || (args.Length == 2 && args[1] != "--fast-playback"))
+                throw new ArgumentException("Expected a skill file followed by optional --fast-playback.");
+
+            return args.Length == 2
+                ? new PlaybackOptions { Stability = new StabilityPolicy { Delay = TimeSpan.FromMilliseconds(100) } }
+                : new PlaybackOptions();
         }
 
         internal static string FormatTaskResult(PlaybackTaskResult result)

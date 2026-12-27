@@ -25,22 +25,25 @@ namespace WinUiAutomation.Studio
                 code.AppendLine("\tUiLocateResult LocateWithRetry(string nodePath)");
                 code.AppendLine("\t{");
                 code.AppendLine("\t\tint retries = 0;");
+                code.AppendLine("\t\tUiRectangle? previousBounds = null;");
                 code.AppendLine("\t\twhile (true)");
                 code.AppendLine("\t\t{");
                 code.AppendLine("\t\t\ttry");
                 code.AppendLine("\t\t\t{");
                 code.AppendLine("\t\t\t\tUiLocateResult located = automation.Locate(nodePath, new UiLocateOptions { Flash = true });");
-                code.AppendLine("\t\t\t\tif (located.Found || retries == 7)");
+                code.AppendLine("\t\t\t\tif (retries == 7 || (located.Found && located.Bounds == previousBounds))");
                 code.AppendLine("\t\t\t\t\treturn located;");
+                code.AppendLine("\t\t\t\tpreviousBounds = located.Found ? located.Bounds : null;");
                 code.AppendLine("\t\t\t}");
                 code.AppendLine("\t\t\tcatch (UiAutomationException exception) when (retries < 7)");
                 code.AppendLine("\t\t\t{");
                 code.AppendLine("\t\t\t\tConsole.WriteLine(exception.Message);");
+                code.AppendLine("\t\t\t\tpreviousBounds = null;");
                 code.AppendLine("\t\t\t}");
                 code.AppendLine();
                 code.AppendLine("\t\t\tretries++;");
                 code.AppendLine("\t\t\tConsole.WriteLine($\"Retrying locate ({retries}/7)...\");");
-                code.AppendLine("\t\t\tsleep(1000);");
+                code.AppendLine("\t\t\tsleep(previousBounds.HasValue ? 200 : 1000);");
                 code.AppendLine("\t\t}");
                 code.AppendLine("\t}");
             }
@@ -88,19 +91,35 @@ namespace WinUiAutomation.Studio
                 .Replace("__UIAUTOMATION_PACKAGE_VERSION__", version.Split('+')[0]);
         }
 
-        internal static void WriteProject(string projectPath, string method)
+        internal static bool WriteProject(string projectPath, string method, Func<IReadOnlyList<string>, bool> confirmOverwrite = null)
         {
             projectPath = Path.GetFullPath(projectPath);
+            if (!string.Equals(Path.GetExtension(projectPath), ".csproj", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Choose a C# project file with the .csproj extension.", nameof(projectPath));
             string directory = Path.GetDirectoryName(projectPath);
             string programPath = Path.Combine(directory, "Program.cs");
-            if (File.Exists(projectPath) || File.Exists(programPath))
-                throw new IOException("Choose a new folder: the selected project or Program.cs already exists. No files were overwritten.");
+            string[] existing = new[] { projectPath, programPath }.Where(File.Exists).ToArray();
+            if (existing.Length > 0)
+            {
+                if (confirmOverwrite == null)
+                    throw new IOException("The selected project or Program.cs already exists. No files were overwritten.");
+                if (!confirmOverwrite(existing))
+                    return false;
+            }
 
             string program = GenerateProgram(method);
             string project = GenerateProject();
             Directory.CreateDirectory(directory);
-            WriteNewFile(programPath, program);
-            WriteNewFile(projectPath, project);
+            // Open both destinations before truncating either. Never overwrite a newly appeared file.
+            using var existingProject = OpenExisting(projectPath);
+            using var existingProgram = OpenExisting(programPath);
+            using var projectFile = existingProject ?? File.Open(projectPath, FileMode.CreateNew, FileAccess.Write);
+            using var programFile = existingProgram ?? File.Open(programPath, FileMode.CreateNew, FileAccess.Write);
+            WriteFile(programFile, program);
+            WriteFile(projectFile, project);
+            return true;
+
+            FileStream OpenExisting(string path) => existing.Contains(path) ? File.Open(path, FileMode.Open, FileAccess.Write) : null;
         }
 
         private static string ReadTemplate(string name)
@@ -111,11 +130,10 @@ namespace WinUiAutomation.Studio
             return reader.ReadToEnd();
         }
 
-        private static void WriteNewFile(string path, string contents)
+        private static void WriteFile(FileStream stream, string contents)
         {
-            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-            using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-            writer.Write(contents);
+            stream.SetLength(0);
+            stream.Write(Encoding.UTF8.GetBytes(contents));
         }
     }
 }

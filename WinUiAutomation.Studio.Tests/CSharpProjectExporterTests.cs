@@ -81,11 +81,13 @@ public sealed class CSharpProjectExporterTests
         Assert.AreEqual(1, method.Split("automation.Locate(").Length - 1);
         StringAssert.Contains(method, "LocateWithRetry(json0);");
         StringAssert.Contains(method, "LocateWithRetry(json1);");
-        StringAssert.Contains(method, "if (located.Found || retries == 7)");
+        StringAssert.Contains(method, "UiRectangle? previousBounds = null;");
+        StringAssert.Contains(method, "if (retries == 7 || (located.Found && located.Bounds == previousBounds))");
+        StringAssert.Contains(method, "previousBounds = located.Found ? located.Bounds : null;");
         StringAssert.Contains(method, "catch (UiAutomationException exception) when (retries < 7)");
         StringAssert.Contains(method, "Console.WriteLine(exception.Message);");
         StringAssert.Contains(method, "Console.WriteLine($\"Retrying locate ({retries}/7)...\");");
-        StringAssert.Contains(method, "sleep(1000);");
+        StringAssert.Contains(method, "sleep(previousBounds.HasValue ? 200 : 1000);");
         Assert.IsFalse(method.Contains("WaitForRecordedTime", StringComparison.Ordinal));
     }
 
@@ -236,7 +238,7 @@ public sealed class CSharpProjectExporterTests
     [TestMethod]
     [DataRow("Program.cs")]
     [DataRow("Recording.csproj")]
-    public void ExportNeverOverwritesExistingSourceOrProject(string existingFile)
+    public void ExportWithoutConfirmationNeverOverwritesExistingSourceOrProject(string existingFile)
     {
         string directory = Path.Combine(Path.GetTempPath(), "WinUiAutomation.ExportTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -250,6 +252,78 @@ public sealed class CSharpProjectExporterTests
 
             Assert.AreEqual("original content", File.ReadAllText(existingPath));
             Assert.AreEqual(1, Directory.GetFiles(directory).Length);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true, false, true)]
+    [DataRow(false, true, true)]
+    [DataRow(true, true, true)]
+    [DataRow(true, false, false)]
+    [DataRow(false, true, false)]
+    [DataRow(true, true, false)]
+    public void ExportRequiresOneConfirmationForExactlyTheExistingOutputs(bool hasProject, bool hasProgram, bool approve)
+    {
+        string directory = Directory.CreateTempSubdirectory("StudioExport-").FullName;
+        try
+        {
+            string project = Path.Combine(directory, "Recording.csproj");
+            string program = Path.Combine(directory, "Program.cs");
+            string notes = Path.Combine(directory, "notes.txt");
+            File.WriteAllText(notes, "keep");
+            var existing = new List<string>();
+            if (hasProject) existing.Add(project);
+            if (hasProgram) existing.Add(program);
+            foreach (string file in existing) File.WriteAllText(file, "original");
+            int prompts = 0;
+
+            bool saved = CSharpProjectExporter.WriteProject(project, "method", files =>
+            {
+                prompts++;
+                CollectionAssert.AreEquivalent(existing, files.ToArray());
+                return approve;
+            });
+
+            Assert.AreEqual(1, prompts);
+            Assert.AreEqual(approve, saved);
+            Assert.AreEqual("keep", File.ReadAllText(notes));
+            if (approve)
+            {
+                Assert.AreEqual(CSharpProjectExporter.GenerateProject(), File.ReadAllText(project));
+                Assert.AreEqual(CSharpProjectExporter.GenerateProgram("method"), File.ReadAllText(program));
+            }
+            else
+            {
+                Assert.AreEqual(existing.Count + 1, Directory.GetFiles(directory).Length);
+                foreach (string file in existing) Assert.AreEqual("original", File.ReadAllText(file));
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void ExportDoesNotOverwriteFilesCreatedDuringConfirmation()
+    {
+        string directory = Directory.CreateTempSubdirectory("StudioExport-").FullName;
+        try
+        {
+            string project = Path.Combine(directory, "Recording.csproj");
+            string program = Path.Combine(directory, "Program.cs");
+            File.WriteAllText(project, "original");
+            Assert.ThrowsExactly<IOException>(() => CSharpProjectExporter.WriteProject(project, "method", _ =>
+            {
+                File.WriteAllText(program, "new file");
+                return true;
+            }));
+            Assert.AreEqual("original", File.ReadAllText(project));
+            Assert.AreEqual("new file", File.ReadAllText(program));
         }
         finally
         {
