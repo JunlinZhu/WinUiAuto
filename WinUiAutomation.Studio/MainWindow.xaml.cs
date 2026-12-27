@@ -764,6 +764,14 @@ namespace WinUiAutomation.Studio
             GenerateCSCode(sender, e);
         }
 
+        private bool ShowRecordingDialog(FileDialog dialog)
+        {
+            // Share Windows' last-folder history across recording formats and Studio sessions.
+            dialog.ClientGuid = new Guid("48a20c32-27e6-4c3e-9bd3-368ae236ccdc");
+            dialog.DefaultDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return dialog.ShowDialog(this) == true;
+        }
+
         private void btnGenerateWinApp_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -773,12 +781,11 @@ namespace WinUiAutomation.Studio
                 var dialog = new SaveFileDialog
                 {
                     Filter = "PowerShell script (*.ps1)|*.ps1",
-                    InitialDirectory = @"C:\Users\Default\Documents",
                     DefaultExt = "ps1",
                     AddExtension = true,
                     FileName = "recording.winapp.ps1"
                 };
-                if (dialog.ShowDialog(this) != true)
+                if (!ShowRecordingDialog(dialog))
                     return;
 
                 System.IO.File.WriteAllText(dialog.FileName, script, new UTF8Encoding(false));
@@ -843,17 +850,20 @@ namespace WinUiAutomation.Studio
                 var dialog = new SaveFileDialog
                 {
                     Filter = "C# project (*.csproj)|*.csproj",
-                    InitialDirectory = @"C:\Users\Default\Documents",
                     DefaultExt = "csproj",
                     AddExtension = true,
                     FileName = "WinUiAutomation.GeneratedApp.csproj",
                     OverwritePrompt = false,
-                    Title = "Save C# project in a new or empty folder"
+                    Title = "Save C# project and Program.cs"
                 };
-                if (dialog.ShowDialog(this) != true)
+                if (!ShowRecordingDialog(dialog))
                     return;
 
-                CSharpProjectExporter.WriteProject(dialog.FileName, method);
+                if (!CSharpProjectExporter.WriteProject(dialog.FileName, method, files =>
+                    MessageBox.Show(this, $"Replace these existing files? Any edits to them will be lost.\n\n{string.Join(Environment.NewLine, files)}",
+                        "Confirm C# export", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes))
+                    return;
+
                 Clipboard.SetText(method);
                 using var project = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                 {
@@ -888,13 +898,12 @@ namespace WinUiAutomation.Studio
                 var sfd = new SaveFileDialog()
                 {
                     Filter = "Windows UI Skill (*.winui-skill.json)|*.winui-skill.json|JSON files (*.json)|*.json|Legacy Recorded UI (*.uia)|*.uia|All files (*.*)|*.*",
-                    InitialDirectory = @"C:\Users\Default\Documents",
                     DefaultExt = "winui-skill.json",
                     AddExtension = true,
                     FileName = "recording.winui-skill.json"
                 };
 
-                if (sfd.ShowDialog() == true)
+                if (ShowRecordingDialog(sfd))
                 {
                     try
                     {
@@ -911,12 +920,11 @@ namespace WinUiAutomation.Studio
                 var ofd = new OpenFileDialog()
                 {
                     Filter = "Windows UI Skill (*.winui-skill.json;*.json)|*.winui-skill.json;*.json|Legacy Recorded UI (*.uia)|*.uia|All files (*.*)|*.*",
-                    InitialDirectory = @"C:\Users\Default\Documents",
                     DefaultExt = "winui-skill.json",
                     Multiselect = false
                 };
 
-                if (ofd.ShowDialog() == true)
+                if (ShowRecordingDialog(ofd))
                 {
                     try
                     {

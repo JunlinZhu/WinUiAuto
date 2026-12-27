@@ -61,8 +61,8 @@ recorded fields instead.
 **Requirements:** [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 1. Record or load your UI tasks in Studio, then stop recording.
-2. Click **C#** and save `WinUiAutomation.GeneratedApp.csproj` in a new
-   or empty folder. Studio creates the project and a complete `Program.cs`,
+2. Click **C#** and save `WinUiAutomation.GeneratedApp.csproj`. Confirm any
+   replacements. Studio writes the project and a complete `Program.cs`,
    then opens the project in your associated IDE, normally Visual Studio.
    You do not need to install a template or paste the generated method.
 3. Review the generated code and make any changes your workflow needs.
@@ -204,9 +204,11 @@ version instead, or point to a matching package/version explicitly.
   down. That means something like holding the pointer at a browser's edge
   while selecting text (to trigger auto-scroll) will replay correctly. This
   needs the current skill format (schema version 3); older recordings won't
-  have this timing and should be re-recorded. WinApp script export doesn't
-  support timed drags and will reject them — use Play, Skill, or C# export
-  instead for those.
+  have this timing and should be re-recorded. WinApp script export approximates
+  timed drags with a single endpoint drag, preserving the first-sample delay
+  and using the full recorded duration as the destination dwell. Each timed drag warns that intermediate movement,
+  pauses, and movement duration aren't preserved — use Play, Skill, or C# export
+  when those matter (for example, edge-held auto-scroll).
 - **Matching fields (`omit`)**: when exported, each path node can carry a
   bitmask of which fields are allowed to relax if an exact match fails
   (`1` = Name, `2` = ClassName, `4` = AutomationId). Fields you checked in

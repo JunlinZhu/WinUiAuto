@@ -71,7 +71,7 @@ public sealed class AutomationPlayback
             {
                 taskDelay -= previousTaskTimer.Elapsed;
             }
-            if (!Wait(taskDelay, cancellationToken))
+            if ((index > 0 && !Wait(options.InterTaskDelay, cancellationToken)) || !Wait(taskDelay, cancellationToken))
             {
                 AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, false, 0));
                 return new PlaybackResult(results.AsReadOnly(), true);
@@ -193,13 +193,15 @@ public sealed class AutomationPlayback
                 return new LocateOutcome(result, false, attempt - 1, true);
             }
 
+            UiLocateResult previous = result;
             result = automation.Locate(nodePath);
-            if (result.Found)
+            if (result.Found && previous.Found && result.Bounds == previous.Bounds)
             {
                 return new LocateOutcome(result, false, attempt, false);
             }
 
-            if (attempt < options.LocateRetry.MaxAttempts && !Wait(options.LocateRetry.Delay, cancellationToken))
+            TimeSpan delay = result.Found ? TimeSpan.FromMilliseconds(200) : options.LocateRetry.Delay;
+            if (attempt < options.LocateRetry.MaxAttempts && !Wait(delay, cancellationToken))
             {
                 return new LocateOutcome(result, false, attempt, true);
             }
@@ -243,7 +245,16 @@ public sealed class AutomationPlayback
             return !cancellationToken.IsCancellationRequested;
         }
 
-        return !cancellationToken.WaitHandle.WaitOne(delay);
+        long started = Stopwatch.GetTimestamp();
+        TimeSpan remaining = delay;
+        do
+        {
+            if (cancellationToken.WaitHandle.WaitOne(TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds))))
+                return false;
+            remaining = delay - Stopwatch.GetElapsedTime(started);
+        } while (remaining > TimeSpan.Zero);
+
+        return !cancellationToken.IsCancellationRequested;
     }
 
     private static void Validate(PlaybackOptions options)
@@ -254,6 +265,7 @@ public sealed class AutomationPlayback
             options.Stability.Delay < TimeSpan.Zero ||
             options.InitialDelay < TimeSpan.Zero ||
             options.PostActionDelay < TimeSpan.Zero ||
+            options.InterTaskDelay < TimeSpan.Zero ||
             options.MaximumTaskDelay < TimeSpan.Zero)
         {
             throw new ArgumentOutOfRangeException(nameof(options), "Playback delays cannot be negative.");

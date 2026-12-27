@@ -5,7 +5,7 @@ starter without repository or native C++ project references, use the template in
 the `UiAutomation.Windows` NuGet package:
 
 ```powershell
-dotnet new install UiAutomation.Windows::0.1.6
+dotnet new install UiAutomation.Windows::0.1.7
 dotnet new winui-automation -n MyAutomationApp
 ```
 
@@ -24,7 +24,7 @@ its recorded paths depend on your Windows version and installed apps.
 1. Build the solution, including native x64 and Studio, using the root instructions.
 2. Open `Program.cs`.
 3. In Studio, record the workflow, stop recording, and click **C#**. Save the
-   generated NuGet-backed project in a separate new or empty folder; Studio opens
+	  generated NuGet-backed project in a separate folder and confirm any replacements. Studio opens
    that project without running it and also copies the method for use below.
 4. Paste the generated `RunGeneratedAutomation(IGeneratedAutomation automation, Action<int>? sleep = null)` method into the `Program` class, replacing `RunGeneratedAutomation_SearchCopilot`. Retain `IGeneratedAutomation` and `WinUiAutomationAdapter`.
 5. Rename the pasted method to `RunGeneratedAutomation_SearchCopilot`, or change `Main` to call `RunGeneratedAutomation(new WinUiAutomationAdapter(automation))`. `Main` owns and disposes the native automation instance.
@@ -43,6 +43,7 @@ toolset with Visual Studio 2026. Use Visual Studio MSBuild to build the C++ proj
 Generated code performs real input; review it before running. It is a C# workflow,
 not versioned skill JSON, and does not automatically evaluate completion assertions.
 It waits 250 milliseconds between UI tasks, without replaying recorded gaps;
-lookup retries still wait one second between attempts.
+lookup waits 200 ms between bounds checks and one second after misses or retryable exceptions.
+It returns when consecutive rectangles match or after eight attempts.
 For AI-created Calculator automation from arbitrary math expressions using supported
 recorded controls, see the [Calculator sample](../../Samples/Calculator/README.md).

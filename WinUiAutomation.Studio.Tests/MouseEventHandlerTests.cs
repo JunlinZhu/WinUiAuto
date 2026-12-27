@@ -42,7 +42,7 @@ public sealed class MouseEventHandlerTests
     [DataRow(99, false)]
     [DataRow(100, true)]
     [DataRow(101, true)]
-    public void HoverRequiresAtLeast100PixelsOfMovement(int distance, bool expectedHover)
+    public void LargeTargetHoverRequiresAtLeast100PixelsOfMovement(int distance, bool expectedHover)
     {
         StartHoverTimerForTest();
 
@@ -54,6 +54,29 @@ public sealed class MouseEventHandlerTests
         {
             Assert.AreEqual(EnumUiTaskName.MouseHover, RecordedUiTask.s_listRecordedUi.Single().UiTaskName);
         }
+    }
+
+    [TestMethod]
+    [DataRow(101, 101, 99, false)]
+    [DataRow(101, 101, 100, true)]
+    [DataRow(100, 100, 133, false)]
+    [DataRow(100, 100, 134, true)]
+    [DataRow(40, 40, 53, false)]
+    [DataRow(40, 40, 54, true)]
+    [DataRow(200, 40, 160, false)]
+    [DataRow(200, 40, 161, true)]
+    [DataRow(40, 200, 160, false)]
+    [DataRow(40, 200, 161, true)]
+    [DataRow(0, 40, 100, false)]
+    public void HoverThresholdDependsOnCapturedSize(int width, int height, int distance, bool expectedHover)
+    {
+        MouseEventHandler.s_rectCursor = new RECT { Left = 100, Top = 200, Right = 100 + width, Bottom = 200 + height };
+        StartHoverTimerForTest();
+
+        MouseEventHandler.MouseMove(110 + distance, 220);
+        InvokeHoverTimerForTest();
+
+        Assert.AreEqual(expectedHover ? 1 : 0, RecordedUiTask.s_listRecordedUi.Count);
     }
 
     [TestMethod]

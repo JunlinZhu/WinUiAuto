@@ -10,7 +10,7 @@ public sealed class GeneratedAppTests
     public void GeneratedWorkflowWaits250MillisecondsBetweenTasksOnly()
     {
         var events = new List<string>();
-        var automation = new FakeAutomation(Found(), Found(), Found())
+        var automation = new FakeAutomation(Enumerable.Repeat(Found(), 6).ToArray())
         {
             BeforeLocate = call => events.Add($"Locate:{call}"),
             BeforeMouseAction = () => events.Add("Mouse"),
@@ -21,33 +21,73 @@ public sealed class GeneratedAppTests
 
         CollectionAssert.AreEqual(new[]
         {
-            "Locate:1", "Mouse", "Sleep:250", "Keyboard", "Sleep:250",
-            "Locate:2", "Mouse", "Sleep:250", "Locate:3", "Mouse"
+            "Locate:1", "Sleep:200", "Locate:2", "Mouse", "Sleep:250", "Keyboard", "Sleep:250",
+            "Locate:3", "Sleep:200", "Locate:4", "Mouse", "Sleep:250", "Locate:5", "Sleep:200", "Locate:6", "Mouse"
         }, events);
     }
 
     [TestMethod]
     public void GeneratedWorkflowPreservesRetryWaitsAlongsideTaskWaits()
     {
-        var automation = new FakeAutomation(NotFound(), Found(), Found(), Found());
+        var automation = new FakeAutomation(NotFound(), Found(), Found(), Found(), Found(), Found(), Found());
         var sleeps = new List<int>();
 
         Program.RunGeneratedAutomation_SearchCopilot(automation, sleeps.Add);
 
-        Assert.AreEqual(4, automation.LocateCalls);
+        Assert.AreEqual(7, automation.LocateCalls);
         Assert.AreEqual(3, automation.MouseActions.Count);
         Assert.AreEqual(1, automation.KeyboardInputs);
-        CollectionAssert.AreEqual(new[] { 1000, 250, 250, 250 }, sleeps);
+        CollectionAssert.AreEqual(new[] { 1000, 200, 250, 250, 200, 250, 200 }, sleeps);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void InterruptedMovementRequiresConsecutiveMatchingBounds(bool throws)
+    {
+        var moved = Found() with { Bounds = new UiRectangle(5, 6, 24, 34) };
+        var results = new List<UiLocateResult> { Found(), moved };
+        if (!throws)
+            results.Add(NotFound());
+        results.AddRange(new[] { moved, moved, Found(), Found(), Found(), Found() });
+        var automation = new FakeAutomation(results.ToArray())
+        {
+            BeforeLocate = call =>
+            {
+                if (throws && call == 3)
+                    throw new UiAutomationException("Locate", unchecked((int)0x80070057));
+            }
+        };
+        var sleeps = new List<int>();
+
+        Program.RunGeneratedAutomation_SearchCopilot(automation, sleeps.Add);
+
+        CollectionAssert.AreEqual(new[] { 200, 200, 1000, 200, 250, 250, 200, 250, 200 }, sleeps);
+        Assert.AreEqual(moved.Bounds, automation.MouseBounds[0]);
+    }
+
+    [TestMethod]
+    public void ContinuousMovementUsesLatestBoundsAtAttemptLimit()
+    {
+        var moving = Enumerable.Range(1, 8).Select(x => Found() with { Bounds = new UiRectangle(x, 2, 20, 30) }).ToArray();
+        var automation = new FakeAutomation(moving.Concat(Enumerable.Repeat(Found(), 4)).ToArray());
+        var sleeps = new List<int>();
+
+        Program.RunGeneratedAutomation_SearchCopilot(automation, sleeps.Add);
+
+        Assert.AreEqual(12, automation.LocateCalls);
+        Assert.AreEqual(moving[^1].Bounds, automation.MouseBounds[0]);
+        CollectionAssert.AreEqual(Enumerable.Repeat(200, 7).Concat(new[] { 250, 250, 200, 250, 200 }).ToArray(), sleeps);
     }
 
     [TestMethod]
     public void GeneratedWorkflowExecutesAllLocatedSteps()
     {
-        var automation = new FakeAutomation(Found(), Found(), Found());
+        var automation = new FakeAutomation(Enumerable.Repeat(Found(), 6).ToArray());
 
         Program.RunGeneratedAutomation_SearchCopilot(automation, _ => { });
 
-        Assert.AreEqual(3, automation.LocateCalls);
+        Assert.AreEqual(6, automation.LocateCalls);
         Assert.AreEqual(3, automation.MouseActions.Count);
         Assert.AreEqual(UiAction.LeftClick, automation.MouseActions[0]);
         Assert.AreEqual(UiAction.RightClick, automation.MouseActions[1]);
@@ -85,6 +125,8 @@ public sealed class GeneratedAppTests
             if (index == target)
                 results.AddRange(Enumerable.Repeat(NotFound(), failures));
             results.Add(Found());
+            if (index != target || failures < 7)
+                results.Add(Found());
         }
         var events = new List<string>();
         var automation = new FakeAutomation(results.ToArray())
@@ -94,13 +136,13 @@ public sealed class GeneratedAppTests
 
         Program.RunGeneratedAutomation_SearchCopilot(automation, milliseconds => events.Add($"Sleep:{milliseconds}"));
 
-        Assert.AreEqual(3 + failures, automation.LocateCalls);
+        Assert.AreEqual(results.Count, automation.LocateCalls);
         CollectionAssert.AreEqual(new[] { UiAction.LeftClick, UiAction.RightClick, UiAction.LeftClick }, automation.MouseActions);
         Assert.AreEqual(1, automation.KeyboardInputs);
         Assert.AreEqual(failures, events.Count(item => item == "Sleep:1000"));
         Assert.AreEqual(3, events.Count(item => item == "Sleep:250"));
-        Assert.AreEqual(1, automation.LocatePaths.Skip(target).Take(failures + 1).Distinct().Count());
-        for (int call = target + 1; call <= target + failures; call++)
+        Assert.AreEqual(1, automation.LocatePaths.Skip(2 * target).Take(failures + 1).Distinct().Count());
+        for (int call = 2 * target + 1; call <= 2 * target + failures; call++)
         {
             int eventIndex = events.IndexOf($"Locate:{call}");
             Assert.AreEqual("Sleep:1000", events[eventIndex + 1]);
@@ -134,19 +176,19 @@ public sealed class GeneratedAppTests
     [DataRow(2)]
     public void GeneratedWorkflowStopsAfterSevenRetriesAtAnyTarget(int target)
     {
-        var automation = new FakeAutomation(Enumerable.Repeat(Found(), target)
+        var automation = new FakeAutomation(Enumerable.Repeat(Found(), 2 * target)
             .Concat(Enumerable.Repeat(NotFound(), 8)).ToArray());
         var sleeps = new List<int>();
 
         Program.RunGeneratedAutomation_SearchCopilot(automation, sleeps.Add);
 
-        Assert.AreEqual(target + 8, automation.LocateCalls);
-        int completedTasks = target == 0 ? 0 : target + 1;
-        CollectionAssert.AreEqual(Enumerable.Repeat(250, completedTasks)
+        Assert.AreEqual(2 * target + 8, automation.LocateCalls);
+        int[] priorWaits = target switch { 0 => [], 1 => [200, 250, 250], _ => [200, 250, 250, 200, 250] };
+        CollectionAssert.AreEqual(priorWaits
             .Concat(Enumerable.Repeat(1000, 7)).ToArray(), sleeps);
         Assert.AreEqual(target, automation.MouseActions.Count);
         Assert.AreEqual(target == 0 ? 0 : 1, automation.KeyboardInputs);
-        Assert.AreEqual(1, automation.LocatePaths.Skip(target).Distinct().Count());
+        Assert.AreEqual(1, automation.LocatePaths.Skip(2 * target).Distinct().Count());
     }
 
     [TestMethod]
@@ -160,7 +202,8 @@ public sealed class GeneratedAppTests
     public void GeneratedWorkflowRetriesAutomationLookupExceptions(int failures)
     {
         var expected = new UiAutomationException("Locate", unchecked((int)0x80070057));
-        var automation = new FakeAutomation(Found(), Found(), Found())
+        int hits = failures == 7 ? 5 : 6;
+        var automation = new FakeAutomation(Enumerable.Repeat(Found(), hits).ToArray())
         {
             BeforeLocate = call =>
             {
@@ -172,9 +215,10 @@ public sealed class GeneratedAppTests
 
         Program.RunGeneratedAutomation_SearchCopilot(automation, sleeps.Add);
 
-        Assert.AreEqual(failures + 3, automation.LocateCalls);
+        Assert.AreEqual(failures + hits, automation.LocateCalls);
         CollectionAssert.AreEqual(Enumerable.Repeat(1000, failures)
-            .Concat(Enumerable.Repeat(250, 3)).ToArray(), sleeps);
+            .Concat(failures == 7 ? Array.Empty<int>() : new[] { 200 })
+            .Concat(new[] { 250, 250, 200, 250, 200 }).ToArray(), sleeps);
         Assert.AreEqual(3, automation.MouseActions.Count);
         Assert.AreEqual(1, automation.KeyboardInputs);
     }
@@ -202,7 +246,7 @@ public sealed class GeneratedAppTests
     [TestMethod]
     public void GeneratedWorkflowSharesRetryBudgetForMissingElementsAndExceptions()
     {
-        var automation = new FakeAutomation(NotFound(), NotFound(), NotFound(), Found(), Found(), Found())
+        var automation = new FakeAutomation(NotFound(), NotFound(), NotFound(), Found(), Found(), Found(), Found(), Found(), Found())
         {
             BeforeLocate = call =>
             {
@@ -214,9 +258,9 @@ public sealed class GeneratedAppTests
 
         Program.RunGeneratedAutomation_SearchCopilot(automation, sleeps.Add);
 
-        Assert.AreEqual(9, automation.LocateCalls);
+        Assert.AreEqual(12, automation.LocateCalls);
         CollectionAssert.AreEqual(Enumerable.Repeat(1000, 6)
-            .Concat(Enumerable.Repeat(250, 3)).ToArray(), sleeps);
+            .Concat(new[] { 200, 250, 250, 200, 250, 200 }).ToArray(), sleeps);
         Assert.AreEqual(3, automation.MouseActions.Count);
         Assert.AreEqual(1, automation.KeyboardInputs);
     }
@@ -246,6 +290,7 @@ public sealed class GeneratedAppTests
         public int LocateCalls { get; private set; }
         public List<string> LocatePaths { get; } = new();
         public List<UiAction> MouseActions { get; } = new();
+        public List<UiRectangle> MouseBounds { get; } = new();
         public int KeyboardInputs { get; private set; }
         public Action<int>? BeforeLocate { get; init; }
         public Action? BeforeMouseAction { get; init; }
@@ -262,6 +307,7 @@ public sealed class GeneratedAppTests
         public void PerformMouseAction(UiAction action, UiRectangle bounds, int offsetX, int offsetY, int deltaX, int deltaY)
         {
             BeforeMouseAction?.Invoke();
+            MouseBounds.Add(bounds);
             MouseActions.Add(action);
         }
 

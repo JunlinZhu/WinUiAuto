@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using UiAutomation.Windows;
@@ -8,6 +9,36 @@ namespace WinUiAutomation.Runtime.Tests;
 [TestClass]
 public sealed class RuntimeTests
 {
+    [TestMethod]
+    public void InterTaskDelayDefaultsToZeroAndRejectsNegativeValues()
+    {
+        Assert.AreEqual(TimeSpan.Zero, new PlaybackOptions().InterTaskDelay);
+        ExceptionAssert.Throws<ArgumentOutOfRangeException>(() => new AutomationPlayback(new FakeDriver()).Play(
+            Array.Empty<AutomationTask>(), ImmediatePlaybackOptions() with { InterTaskDelay = TimeSpan.FromMilliseconds(-1) }));
+    }
+
+    [TestMethod]
+    public void CancelingDuringInterTaskDelayPreventsTheNextTaskFromSendingInput()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var driver = new FakeDriver();
+        var task = new AutomationTask { Action = AutomationTaskAction.MouseWheel };
+
+        PlaybackResult result = new AutomationPlayback(driver).Play(new[] { task, task },
+            ImmediatePlaybackOptions() with { InterTaskDelay = TimeSpan.FromSeconds(10) },
+            cancellationToken: cancellation.Token, taskCompleted: completed =>
+            {
+                if (completed.Index == 0)
+                    cancellation.CancelAfter(TimeSpan.FromMilliseconds(50));
+            });
+
+        Assert.IsTrue(result.WasCanceled);
+        CollectionAssert.AreEqual(new[] { PlaybackTaskStatus.Succeeded, PlaybackTaskStatus.Canceled },
+            result.Tasks.Select(completed => completed.Status).ToArray());
+        Assert.AreEqual(1, driver.MouseActions);
+        Assert.IsFalse(result.Tasks[1].InputSent);
+    }
+
     private static UiDragGesture TimedGesture() => new()
     {
         DurationMilliseconds = 2300,
@@ -171,9 +202,56 @@ public sealed class RuntimeTests
             });
 
         Assert.AreEqual(PlaybackTaskStatus.Succeeded, result.Tasks[0].Status);
-        Assert.AreEqual(2, result.Tasks[0].LocateAttempts);
+        Assert.AreEqual(3, result.Tasks[0].LocateAttempts);
         Assert.AreEqual(1, driver.MouseActions);
         Assert.IsTrue(result.Tasks[0].InputSent);
+    }
+
+    [TestMethod]
+    public void LocateRechecksMovingBoundsEvery200MillisecondsUntilStable()
+    {
+        var moved = Found() with { Bounds = new UiRectangle(5, 6, 24, 34) };
+        var times = new List<long>();
+        var driver = new FakeDriver(Found(), moved, moved, moved) { OnLocate = () => times.Add(Stopwatch.GetTimestamp()) };
+        var options = ImmediatePlaybackOptions() with { LocateRetry = new RetryPolicy { MaxAttempts = 5, Delay = TimeSpan.Zero } };
+        var task = new AutomationTask { Action = AutomationTaskAction.LeftClick, NodePath = "target" };
+
+        var result = new AutomationPlayback(driver).Play(new[] { task }, options).Tasks.Single();
+
+        Assert.AreEqual(3, result.LocateAttempts);
+        Assert.AreEqual(4, times.Count); // Includes the separate pre-input stability check.
+        for (int i = 1; i < result.LocateAttempts; i++)
+            Assert.IsTrue(Stopwatch.GetElapsedTime(times[i - 1], times[i]) >= TimeSpan.FromMilliseconds(200));
+        Assert.AreEqual(moved.Bounds, result.Bounds);
+        Assert.AreEqual(1, driver.MouseActions);
+    }
+
+    [TestMethod]
+    public void LocateDoesNotCompareBoundsAcrossAMiss()
+    {
+        var driver = new FakeDriver(Found(), NotFound(), Found(), Found(), Found());
+        var options = ImmediatePlaybackOptions() with { LocateRetry = new RetryPolicy { MaxAttempts = 5, Delay = TimeSpan.Zero } };
+        var task = new AutomationTask { Action = AutomationTaskAction.LeftClick, NodePath = "target" };
+
+        var result = new AutomationPlayback(driver).Play(new[] { task }, options).Tasks.Single();
+
+        Assert.AreEqual(4, result.LocateAttempts);
+        Assert.AreEqual(PlaybackTaskStatus.Succeeded, result.Status);
+    }
+
+    [TestMethod]
+    public void LocateStopsAtAttemptLimitAndRejectsContinuedMovementBeforeInput()
+    {
+        var moved = Found() with { Bounds = new UiRectangle(1, 2, 21, 30) };
+        var driver = new FakeDriver(Found(), moved, Found());
+        var options = ImmediatePlaybackOptions() with { LocateRetry = new RetryPolicy { MaxAttempts = 2, Delay = TimeSpan.Zero } };
+        var task = new AutomationTask { Action = AutomationTaskAction.LeftClick, NodePath = "target" };
+
+        var result = new AutomationPlayback(driver).Play(new[] { task }, options).Tasks.Single();
+
+        Assert.AreEqual(2, result.LocateAttempts);
+        Assert.AreEqual(PlaybackTaskStatus.ElementNotStable, result.Status);
+        Assert.AreEqual(0, driver.MouseActions);
     }
 
     [TestMethod]

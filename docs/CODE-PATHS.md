@@ -55,15 +55,21 @@ MouseKeyboardHook keyboard callback
 
 The node path is therefore captured by the native UI Automation layer, while the Studio model and tree are built after the input event is converted into a `RecordedUiTask`.
 
+Native hover playback ignores recorded offsets and traces one clockwise circle
+around the live rectangle's center over 500 ms, then returns to the center.
+The radius is 70% of the available center-to-edge distance, rounded to the
+nearest pixel, with a two-pixel minimum where space permits. The cursor stays
+centered if no circle fits. WinApp scripts use the CLI's stationary 500 ms hover.
+
 Hover recording starts a two-second timer when an idle mouse captures a changed
 element rectangle outside Studio. The timer resets cumulative movement; a hover
-task then requires at least 100 pixels of accumulated movement, measured as
-`abs(deltaX) + abs(deltaY)` for accepted mouse moves. The existing 15-pixel
-movement filter for path capture is unchanged. Insufficient movement retries
-after 500 milliseconds, and the same rectangle as the last hover is suppressed.
-A single 15- or 16-pixel movement, including a return to the starting point,
-does not meet the hover threshold. Repeated movements can still accumulate to
-100 pixels; this is a cumulative distance threshold, not net displacement.
+task requires 100 pixels of accumulated movement when both dimensions exceed
+100 pixels. Otherwise the threshold is `(width + height) * 0.67`, rounded up
+to a whole pixel without a cap. Empty rectangles do not trigger a hover.
+Movement accumulates `abs(deltaX) + abs(deltaY)` for accepted mouse moves,
+not net displacement. The 15-pixel movement filter is unchanged. Insufficient
+movement retries after 500 milliseconds, and the same rectangle as the last
+hover is suppressed.
 Recording a keyboard task, including appending input to an existing keyboard
 task, atomically resets cumulative movement to zero without cancelling the hover
 timer. Empty keyboard input does not reset movement.
@@ -110,12 +116,16 @@ MainWindow.btnVerify_Click (Play)
 
 Cancellation calls `AutomationPlayback`'s registered `AbortLocate`, which reaches `WinUiAutomation.AbortLocate` and the native `AbortLocateUiByPath` entry point.
 
+Studio playback ignores recorded task gaps. It permits seven locate retries after the initial attempt (eight attempts total), waiting 1,000 ms after a miss or 200 ms after a hit until two consecutive hits have identical bounds. Both kinds of retry share the same attempt limit. A cancellable 250 ms delay separates tasks after the previous task completes, including keyboard input, mouse-wheel actions, timed drags, and failed lookups. There is no inter-task delay before the first task or after the last; the existing initial delay and stable-bounds checks remain unchanged. Saved skills retain their recorded gaps.
+
 Timed drags take `IAutomationDriver.PerformDrag -> WinUiAutomation.PerformDrag ->
 UiAutoLib.dll!DragTask -> UiPlayer::DragTimed`. Native replay holds the left button
 through the recorded sample times and final dwell, polling cancellation and
 releasing the button on completion, cancellation, or input failure. Legacy drags
 without a gesture continue through `MouseTask`. Playback starts the next task's
 gap after a timed drag finishes rather than deducting the gesture's duration.
+
+When a Chromium `RootView` does not enumerate a recorded `Chrome_WidgetWin_1` menu popup, native lookup checks visible popup HWNDs owned by the live host window. The popup must report the matched `RootView` as its UIA parent. This fallback requires one visible named `MenuItemView` with the recorded menu ancestry; it does not move the pointer or substitute a sibling by position.
 
 When normal path resolution and descendant lookup cannot find the leaf, native `FindUiByPath::FindElement` returns the resolved immediate parent with `S_OK` if the recorded parent and leaf have identical, nonempty `x`, `y`, `w`, and `h` rectangles. The returned rectangle and element state describe the live parent; highlighting uses the fallback color. Missing geometry, unequal rectangles, unresolved intermediate nodes, and cancellation do not use this fallback.
 
@@ -133,14 +143,14 @@ MainWindow.btnGenerateCsCode_Click
 		-> RecordedUiTask.CreateCSCode
 		   -> emit description
 		   -> emit node-path raw string
-		   -> emit LocateWithRetry (one-second waits between lookup retries)
+		   -> emit LocateWithRetry (200 ms between bounds checks, 1,000 ms after misses or retryable exceptions, eight attempts total)
 		   -> emit Found branch and automation.PerformMouseAction
 		   -> emit failure branch and return
-	 -> choose a .csproj destination in a new or empty folder
+	 -> choose a .csproj destination (shared Windows folder history with Skill and WinApp)
 	 -> CSharpProjectExporter.WriteProject
 		-> embed the recorded method in the NuGet app template's Program.cs
 		-> reference the loaded UiAutomation.Windows package version
-		-> save Program.cs and .csproj without overwriting existing files
+		-> save Program.cs and .csproj only after confirming any replacements
 	 -> Clipboard.SetText(generated C# method)
 	 -> Process.Start(.csproj, UseShellExecute = true)
 ```
@@ -163,9 +173,39 @@ generated C# method
 
 Keyboard tasks emit `automation.SendKeyboardInput`; the native path is `WinUiAutomation.SendKeyboardInput -> UiAutoLib.dll!KeyboardTask`. Studio also copies the generated method to the clipboard for use in existing apps. Export, clipboard, and project-opening failures are shown in an error dialog.
 
+WinApp exports primary clicks on Chromium native `MenuItemView` commands as exact
+UIA invocation (`--action invoke`). This retains target constraints without trying
+to foreground a menu popup for simulated input. Unsupported invocation and native
+failures stop the script; right-clicks, double-clicks, and other controls retain
+their existing pointer behavior.
+
+Primary clicks on Chromium YouTube `ytp-skip-ad-button` controls prefer their
+recorded exact name when enabled, avoiding indexed AutomationIds. After resolving
+the recorded root, `winapp ui wait-for --timeout 7000` waits for that constrained
+target before clicking. Omission options still apply. Missing ads and native
+failures stop playback explicitly; ambiguous clicks are not permitted and no
+unrelated target or optional-action fallback is used.
+
+Primary clicks on Chromium YouTube video-tile groups use exact UIA invocation when
+the exact class retains `ytLockupViewModelHost` and a nonempty `content-id-` token.
+The scoped selector may resolve a unique offscreen tile in a horizontal row; all
+retained identity filters still apply. Other clicks remain visibility-gated. Class
+omission disables this handling, and missing/ambiguous matches or native invocation
+failures stop playback without substituting another video or pointer action.
+
+WinApp ancestor lookup accepts exit 1 only for a structured, complete zero-match
+search result. Window discovery can also recover a successful zero-window app
+lookup using one exact recorded title/class match with a valid HWND. Explicit
+`-App` overrides, ambiguous app results, and native errors do not trigger this
+window fallback. A missing ancestor warns and retries the next farther recorded
+ancestor in the same window; scoped leaf matching must still be unique. Missing
+all roots, ambiguous targets, and other CLI failures stop the script.
+
 Timed drags emit `automation.PerformDrag` with `UiDragGesture` points and duration;
-both generated-app adapters forward this API. WinApp export explicitly rejects
-timed drags because its fixed-duration command would discard the recorded timeline.
+both generated-app adapters forward this API. WinApp export validates timed gestures
+and emits one endpoint drag with the first-sample delay as `--hold-ms` and the full
+`DurationMilliseconds` as `--dwell-ms`. A per-task warning flags that intermediate movement, pauses,
+and movement duration are approximated; use C# or Skill playback for exact timing.
 
 ## 4. Generate SKILL and MCP
 

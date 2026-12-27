@@ -23,6 +23,7 @@ namespace WinUiAutomation.Studio
             script.AppendLine("# Requires winapp ui (tested with winapp 0.8.0) and an unlocked Windows desktop.");
             script.AppendLine("# Full node-path positions cannot be represented; ambiguous selectors fail in winapp.");
             script.AppendLine("# Right-clicks and Firefox native menu wrapper clicks retain offsets; other clicks and hover target element centers.");
+            script.AppendLine("# Keyboard chords preserve key-down order and modifiers, not overlapping key hold/release timing.");
             script.AppendLine("param([string] $App, [switch] $AllowSystemKeys, [ValidateRange(0, 60000)] [int] $SubmitDelayMs = 1000, [ValidateRange(0, 2147483647)] [int] $MaxKeyboardDelayMs = 1000)");
             script.AppendLine("$ErrorActionPreference = 'Stop'");
             script.AppendLine("Set-StrictMode -Version Latest");
@@ -99,7 +100,7 @@ namespace WinUiAutomation.Studio
                 else
                 {
                     WriteApp(script, AppValue(nodes[appIndex]), windowClass);
-                    script.AppendLine($"$targetWindow = @(Resolve-WinAppWindow $targetApp {index + 1} {Quote(windowClass ?? "")})");
+                    script.AppendLine($"$targetWindow = @(Resolve-WinAppWindow $targetApp {index + 1} {Quote(windowClass ?? "")} {Quote(ExactValue(nodes[appIndex], "name") ?? "")} (-not $App))");
                 }
                 string windowTarget = "@targetWindow";
                 bool isFirefoxMenuWrapper = IsFirefoxMenuWrapper(nodes, appIndex);
@@ -107,13 +108,24 @@ namespace WinUiAutomation.Studio
                 var leaf = nodes[leafIndex];
                 if (isFirefoxMenuWrapper)
                     script.AppendLine("# Firefox's native menu wrapper is not exposed by winapp; target the equivalent UIA menu.");
-                string selector = (isShellDesktopItem && !removeName ? ExactValue(leaf, "name") : null) ??
+                bool isYouTubeAdSkipButton = task.UiTaskName == EnumUiTaskName.LeftClick &&
+                    windowClass == "Chrome_WidgetWin_1" && ExactValue(leaf, "controlType") == "Button" &&
+                    (ExactValue(leaf, "className") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Contains("ytp-skip-ad-button", StringComparer.Ordinal);
+                string[] leafClassTokens = (ExactValue(leaf, "className") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                bool isYouTubeVideoTile = task.UiTaskName == EnumUiTaskName.LeftClick && !removeClassName &&
+                    windowClass == "Chrome_WidgetWin_1" && ExactValue(leaf, "controlType") == "Group" &&
+                    leafClassTokens.Contains("ytLockupViewModelHost", StringComparer.Ordinal) &&
+                    leafClassTokens.Any(token => token.StartsWith("content-id-", StringComparison.Ordinal) && token.Length > 11);
+                string selector = ((isShellDesktopItem || isYouTubeAdSkipButton) && !removeName ? ExactValue(leaf, "name") : null) ??
                     Selector(leaf, removeName, removeAutoId);
                 string namePattern = removeName ? null : PatternValue(leaf, "name");
                 string classPattern = removeClassName ? null : PatternValue(leaf, "className");
                 string autoIdPattern = removeAutoId ? null : PatternValue(leaf, "automationId");
                 if (isShellDesktopItem)
                     script.AppendLine("# Desktop item IDs can change with icon ordering; desktop root selectors are ambiguous in winapp.");
+                if (isYouTubeAdSkipButton)
+                    script.AppendLine("# YouTube ad Skip IDs can change; prefer the recorded name when enabled.");
                 string filters = "";
                 string type = ExactValue(leaf, "controlType");
                 if (!string.IsNullOrEmpty(type))
@@ -165,7 +177,7 @@ namespace WinUiAutomation.Studio
                     script.AppendLine("if ((($selectorJson -join [Environment]::NewLine) | ConvertFrom-Json).hasMore) {");
                     WriteCommand(script, $"search{filters} --max 1000 --json", index, "    $selectorJson = ");
                     script.AppendLine("}");
-                    script.AppendLine($"$targetSelector = Resolve-WinAppSelector ($selectorJson -join [Environment]::NewLine) {Quote(namePattern ?? "")} {Quote(classPattern ?? "")} {index + 1} {Quote(autoIdPattern ?? "")}");
+                    script.AppendLine($"$targetSelector = Resolve-WinAppSelector ($selectorJson -join [Environment]::NewLine) {Quote(namePattern ?? "")} {Quote(classPattern ?? "")} {index + 1} {Quote(autoIdPattern ?? "")}{(isYouTubeVideoTile ? " -AllowOffscreen" : "")}");
                     if (ancestors.Count > 0)
                     {
                         script.AppendLine("# The live runtime slug identifies the scoped result; avoid resolving its root again in a single explicit window.");
@@ -178,6 +190,13 @@ namespace WinUiAutomation.Studio
                 else
                 {
                     target = Quote(selector) + filters;
+                }
+
+                if (isYouTubeAdSkipButton)
+                {
+                    script.AppendLine("# Wait for asynchronous ad availability; do not make a missing ad action optional.");
+                    script.AppendLine($"winapp ui wait-for {target} --timeout 7000");
+                    script.AppendLine($"if ($LASTEXITCODE -ne 0) {{ throw \"winapp ad Skip wait failed at task {index + 1} (exit $LASTEXITCODE). An ad may be absent or not yet skippable; inspect the current player before retrying.\" }}");
                 }
 
                 switch (task.UiTaskName)
@@ -194,6 +213,15 @@ namespace WinUiAutomation.Studio
                     case EnumUiTaskName.LeftClick:
                     case EnumUiTaskName.RightClick:
                     case EnumUiTaskName.LeftDblClick:
+                        if (isYouTubeVideoTile || (task.UiTaskName == EnumUiTaskName.LeftClick && type == "MenuItem" &&
+                            ExactValue(leaf, "className") == "MenuItemView"))
+                        {
+                            script.AppendLine(isYouTubeVideoTile
+                                ? "# Invoke the exact recorded YouTube video tile; horizontal rows can expose it offscreen."
+                                : "# Invoke Chromium's native menu command without foregrounding its popup for simulated input.");
+                            WriteCommand(script, $"invoke {target} --action invoke", index);
+                            break;
+                        }
                         string option = task.UiTaskName switch
                         {
                             EnumUiTaskName.RightClick => " --right",
@@ -216,12 +244,25 @@ namespace WinUiAutomation.Studio
                         WriteCommand(script, $"hover {target} --dwell-time 500", index);
                         break;
                     case EnumUiTaskName.Drag:
+                        int dragX = task.DeltaX;
+                        int dragY = task.DeltaY;
+                        int holdMs = 300;
+                        int dwellMs = 300;
                         if (task.DragGesture != null)
-                            throw new NotSupportedException($"Task {index + 1}: winapp cannot preserve a timed drag path and its held-button pauses. Export a C# project or play the skill instead.");
+                        {
+                            task.DragGesture.Validate();
+                            var points = task.DragGesture.Points;
+                            var end = points[^1];
+                            dragX = end.DeltaX;
+                            dragY = end.DeltaY;
+                            holdMs = points[0].ElapsedMilliseconds;
+                            dwellMs = task.DragGesture.DurationMilliseconds;
+                            script.AppendLine($"Write-Warning 'Task {index + 1}: WinApp approximates the timed drag by holding at the endpoint for the full recorded duration; intermediate movement and timing are not preserved. Use C# export or Skill playback for exact replay.'");
+                        }
                         script.AppendLine("# Drag records a displacement, not a destination selector; resolve the recorded offset to live coordinates.");
                         WriteTargetPoint(script, target, task, index);
-                        script.AppendLine($"$endPoint = '{{0}},{{1}}' -f ($x + {Number(task.DeltaX)}), ($y + {Number(task.DeltaY)})");
-                        WriteCommand(script, $"drag $point $endPoint {windowTarget} --hold-ms 300 --dwell-ms 300", index);
+                        script.AppendLine($"$endPoint = '{{0}},{{1}}' -f ($x + {Number(dragX)}), ($y + {Number(dragY)})");
+                        WriteCommand(script, $"drag $point $endPoint {windowTarget} --hold-ms {Number(holdMs)} --dwell-ms {Number(dwellMs)}", index);
                         break;
                     default:
                         throw new NotSupportedException($"Task {index + 1}: unsupported WinApp action {task.UiTaskName}.");
@@ -327,7 +368,7 @@ namespace WinUiAutomation.Studio
         }
 
         private const string WindowHelpers = """
-            function Resolve-WinAppWindow([string] $App, [int] $TaskNumber, [string] $ClassName) {
+            function Resolve-WinAppWindow([string] $App, [int] $TaskNumber, [string] $ClassName, [string] $RecordedTitle, [bool] $AllowRecordedFallback = $false) {
                 if ($App -and [string]::IsNullOrWhiteSpace($App)) { throw "Task $TaskNumber has a whitespace-only app override." }
                 $hasApp = -not [string]::IsNullOrWhiteSpace($App)
                 if (-not $hasApp -and [string]::IsNullOrWhiteSpace($ClassName)) { throw "Task $TaskNumber needs a recorded window title or class, or an -App override." }
@@ -335,6 +376,20 @@ namespace WinUiAutomation.Studio
                 $windowJson = winapp ui list-windows @options
                 if ($LASTEXITCODE -ne 0) { throw "winapp window discovery failed at task $TaskNumber (exit $LASTEXITCODE). $($windowJson -join [Environment]::NewLine)" }
                 $windows = @(($windowJson -join [Environment]::NewLine) | ConvertFrom-Json)
+                if ($windows.Count -eq 0 -and $hasApp -and $AllowRecordedFallback -and
+                    -not [string]::IsNullOrWhiteSpace($RecordedTitle) -and -not [string]::IsNullOrWhiteSpace($ClassName)) {
+                    $windowJson = winapp ui list-windows --json
+                    if ($LASTEXITCODE -ne 0) { throw "winapp recorded window discovery failed at task $TaskNumber (exit $LASTEXITCODE). $($windowJson -join [Environment]::NewLine)" }
+                    $windows = @(($windowJson -join [Environment]::NewLine) | ConvertFrom-Json | Where-Object {
+                        $titleField = $_.PSObject.Properties['title']
+                        $classField = $_.PSObject.Properties['className']
+                        $null -ne $titleField -and $null -ne $classField -and
+                            [string]::Equals([string]$titleField.Value, $RecordedTitle, [StringComparison]::Ordinal) -and
+                            [string]::Equals([string]$classField.Value, $ClassName, [StringComparison]::Ordinal)
+                    })
+                    if ($windows.Count -ne 1) { throw "Task $TaskNumber requires exactly one recorded window with title '$RecordedTitle' and class '$ClassName'; found $($windows.Count). Inspect with winapp ui list-windows --json or supply -App." }
+                    Write-Warning "Task ${TaskNumber}: app '$App' had no windows; using the unique recorded title/class match."
+                }
                 if (-not $hasApp) {
                     $windows = @($windows | Where-Object {
                         $classField = $_.PSObject.Properties['className']
@@ -394,6 +449,21 @@ namespace WinUiAutomation.Studio
                 }
                 return [string]$selectorField.Value
             }
+            function Read-WinAppRootSearch([string] $Json, [int] $ExitCode, [string] $Failure) {
+                if ($ExitCode -eq 0) { return ($Json | ConvertFrom-Json) }
+                if ($ExitCode -eq 1 -and $Json.TrimStart().StartsWith('{', [StringComparison]::Ordinal)) {
+                    $result = $Json | ConvertFrom-Json
+                    $countField = $result.PSObject.Properties['matchCount']
+                    $moreField = $result.PSObject.Properties['hasMore']
+                    $matchesField = $result.PSObject.Properties['matches']
+                    if ($null -ne $countField -and ($countField.Value -is [long] -or $countField.Value -is [int]) -and $countField.Value -eq 0 -and
+                        $null -ne $moreField -and $moreField.Value -is [bool] -and -not $moreField.Value -and
+                        $null -ne $matchesField -and $matchesField.Value -is [array] -and $matchesField.Value.Count -eq 0) {
+                        return $result
+                    }
+                }
+                throw "$Failure (exit $ExitCode). $Json"
+            }
             function Resolve-WinAppRoot([object[]] $Ancestors, [string] $App, [int] $TaskNumber, [string[]] $WindowTarget) {
                 $ancestor = $Ancestors[0]
                 $options = if ($null -ne $WindowTarget -and $WindowTarget.Count -gt 0) { @($WindowTarget) + '--json' } else { @('-a', $App, '--json') }
@@ -409,21 +479,23 @@ namespace WinUiAutomation.Studio
                 }
                 $rootJson = winapp ui search @options --max 2
                 $json = $rootJson -join [Environment]::NewLine
-                if ($LASTEXITCODE -ne 0) { throw "winapp root search failed at task $TaskNumber (exit $LASTEXITCODE), app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)'. $json" }
-                $result = $json | ConvertFrom-Json
+                $result = Read-WinAppRootSearch $json $LASTEXITCODE "winapp root search failed at task $TaskNumber, app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)'"
+                if (-not $result.hasMore -and @($result.matches).Count -eq 0 -and $Ancestors.Count -gt 1) {
+                    Write-Warning "Task ${TaskNumber}: recorded ancestor '$($ancestor.automationId) $($ancestor.name)' was not found by WinApp; using a farther recorded ancestor. The action target must still be unique."
+                    return Resolve-WinAppRoot $Ancestors[1..($Ancestors.Count - 1)] $App $TaskNumber $WindowTarget
+                }
                 $candidates = @(Get-WinAppMatches $result $ancestor.name $ancestor.className $ancestor.automationId -AllowOffscreen)
                 if (($result.hasMore -or $candidates.Count -gt 1) -and $Ancestors.Count -gt 1) {
                     $parentRoot = Resolve-WinAppRoot $Ancestors[1..($Ancestors.Count - 1)] $App $TaskNumber $WindowTarget
                     $options += @('--root', $parentRoot)
                     $rootJson = winapp ui search @options --max 2
                     $json = $rootJson -join [Environment]::NewLine
-                    if ($LASTEXITCODE -ne 0) { throw "winapp scoped root search failed at task $TaskNumber (exit $LASTEXITCODE), app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)', root '$parentRoot'. $json" }
-                    $result = $json | ConvertFrom-Json
+                    $result = Read-WinAppRootSearch $json $LASTEXITCODE "winapp scoped root search failed at task $TaskNumber, app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)', root '$parentRoot'"
                 }
                 if ($result.hasMore) {
                     $rootJson = winapp ui search @options --max 1000
                     $json = $rootJson -join [Environment]::NewLine
-                    if ($LASTEXITCODE -ne 0) { throw "winapp expanded root search failed at task $TaskNumber (exit $LASTEXITCODE), app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)'. $json" }
+                    $result = Read-WinAppRootSearch $json $LASTEXITCODE "winapp expanded root search failed at task $TaskNumber, app '$App', ancestor '$($ancestor.automationId) $($ancestor.name)'"
                 }
                 return Resolve-WinAppSelector $json $ancestor.name $ancestor.className $TaskNumber $ancestor.automationId -AllowOffscreen
             }
@@ -481,7 +553,6 @@ namespace WinUiAutomation.Studio
             var held = new HashSet<byte>();
             var usedModifiers = new HashSet<byte>();
             var tokens = new List<string>();
-            byte? activeKey = null;
             for (int i = 0; i < bytes.Length; i += 2)
             {
                 byte state = bytes[i];
@@ -491,25 +562,23 @@ namespace WinUiAutomation.Studio
                 string modifier = Modifier(key);
                 if (state == 0)
                 {
-                    if (!held.Add(key) || activeKey != null)
-                        throw new NotSupportedException("Overlapping or repeated held keys cannot be represented by winapp send-keys.");
+                    if (!held.Add(key))
+                        throw new NotSupportedException("Repeated held keys cannot be represented by winapp send-keys.");
                     if (modifier == null)
                     {
+                        // Typing can overlap releases; each chord uses the modifiers held at key-down.
                         usedModifiers.UnionWith(held.Where(value => Modifier(value) != null));
                         var modifiers = held.Select(Modifier).Where(value => value != null).Distinct().OrderBy(value => value, StringComparer.Ordinal).ToList();
                         modifiers.Add("vk=0x" + key.ToString("X2", CultureInfo.InvariantCulture));
                         tokens.Add(string.Join("+", modifiers));
-                        activeKey = key;
                     }
                 }
                 else
                 {
-                    if (!held.Remove(key) || (modifier != null && activeKey != null))
-                        throw new NotSupportedException("Unbalanced or interleaved key releases cannot be represented by winapp send-keys.");
+                    if (!held.Remove(key))
+                        throw new NotSupportedException("Unbalanced key releases cannot be represented by winapp send-keys.");
                     if (modifier != null && !usedModifiers.Remove(key))
                         throw new NotSupportedException("Modifier-only key presses cannot be represented by winapp send-keys.");
-                    if (modifier == null)
-                        activeKey = null;
                 }
             }
             if (held.Count != 0 || tokens.Count == 0)

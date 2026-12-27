@@ -4,7 +4,10 @@
 #include "UiPlayer.h"
 #include <atomic>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <limits>
+#include <thread>
 
 extern std::atomic_bool g_abortLocateUiByPath;
 
@@ -172,12 +175,30 @@ void UiPlayer::DoubleClick(RECT rect, int offsetLeft, int offsetTop)
     Sleep(25);
 }
 
-void UiPlayer::MouseHover(RECT rect, int offsetLeft, int offsetTop)
+void UiPlayer::MouseHover(RECT rect)
 {
-    int x, y;
-    GetXY(rect, offsetLeft, offsetTop, &x, &y);
-    SetCursorPos(x, y);
-    Sleep(500);
+    if (IsRectEmpty(&rect)) {
+        OutputDebugStringW(L"MouseHover requires a nonempty rectangle.\n");
+        return;
+    }
+
+    const LONG x = rect.left + (rect.right - rect.left) / 2;
+    const LONG y = rect.top + (rect.bottom - rect.top) / 2;
+    // RECT excludes the right and bottom edges.
+    const LONG available = (std::min)(rect.right - 1 - x, rect.bottom - 1 - y);
+    const LONG radius = (std::min)(available, (std::max)(2L, std::lround(0.7 * available)));
+    constexpr int steps = 20;
+    constexpr double fullTurn = 6.283185307179586;
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < steps; ++i) {
+        const double angle = fullTurn * i / steps;
+        if (!SetCursorPos(x + std::lround(radius * std::cos(angle)), y + std::lround(radius * std::sin(angle)))) {
+            OutputDebugStringW(L"MouseHover could not position the cursor.\n");
+            return;
+        }
+        std::this_thread::sleep_until(start + std::chrono::milliseconds(500 * (i + 1) / steps));
+    }
+    if (!SetCursorPos(x, y)) OutputDebugStringW(L"MouseHover could not center the cursor.\n");
 }
 
 void UiPlayer::Drag(RECT rect, int offsetLeft, int offsetTop, int dragX, int dragY)

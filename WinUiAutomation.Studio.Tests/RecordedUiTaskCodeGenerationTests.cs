@@ -36,16 +36,74 @@ public sealed class RecordedUiTaskCodeGenerationTests
     }
 
     [TestMethod]
-    public void WinAppRejectsTimedDragInsteadOfDiscardingItsHold()
+    [DataRow(2000, 100, 100)]
+    [DataRow(235, 0, 78)]
+    [DataRow(5234, 10, 5234)]
+    [DataRow(0, 0, 0)]
+    public void WinAppTimedDragUsesFullDurationForDwell(int duration, int firstTime, int lastTime)
     {
         RecordedUiTask task = CreateMouseTask(EnumUiTaskName.Drag);
-        task.DragGesture = new UiDragGesture { DurationMilliseconds = 2000, Points = new[] { new UiDragPoint(10, 20, 100) } };
+        task.LeftLocal = 25;
+        task.TopLocal = 17;
+        task.DeltaX = 999;
+        task.DeltaY = 999;
+        task.DragGesture = new UiDragGesture
+        {
+            DurationMilliseconds = duration,
+            Points = new[] { new UiDragPoint(1, 2, firstTime), new UiDragPoint(452, -136, lastTime) }
+        };
 
-        NotSupportedException error = Assert.ThrowsExactly<NotSupportedException>(() => WinAppCodeGenerator.Generate(new[] { task }));
+        string script = WinAppCodeGenerator.Generate(new[] { task });
 
-        StringAssert.Contains(error.Message, "cannot preserve a timed drag");
-        task.DragGesture = null;
-        StringAssert.Contains(WinAppCodeGenerator.Generate(new[] { task }), "winapp ui drag");
+        StringAssert.Contains(script, "Write-Warning 'Task 1: WinApp approximates the timed drag");
+        StringAssert.Contains(script, "intermediate movement and timing are not preserved");
+        StringAssert.Contains(script, "$x = [int]$element.x + 25");
+        StringAssert.Contains(script, "$y = [int]$element.y + 17");
+        StringAssert.Contains(script, "$endPoint = '{0},{1}' -f ($x + 452), ($y + -136)");
+        StringAssert.Contains(script, $"winapp ui drag $point $endPoint @targetWindow --hold-ms {firstTime} --dwell-ms {duration}{Environment.NewLine}");
+        Assert.AreEqual(1, script.Split("winapp ui drag").Length - 1);
+        Assert.AreEqual(999, task.DeltaX);
+        Assert.AreEqual(duration, task.DragGesture.DurationMilliseconds);
+    }
+
+    [TestMethod]
+    public void WinAppLegacyDragKeepsDisplacementAndDefaultPausesWithoutWarning()
+    {
+        RecordedUiTask task = CreateMouseTask(EnumUiTaskName.Drag);
+        task.DeltaX = 20;
+        task.DeltaY = -30;
+
+        string script = WinAppCodeGenerator.Generate(new[] { task });
+
+        StringAssert.Contains(script, "$endPoint = '{0},{1}' -f ($x + 20), ($y + -30)");
+        StringAssert.Contains(script, "winapp ui drag $point $endPoint @targetWindow --hold-ms 300 --dwell-ms 300");
+        Assert.IsFalse(script.Contains("approximates the timed drag", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow(-1, 0, 0)]
+    [DataRow(100, -1, 50)]
+    [DataRow(100, 60, 50)]
+    [DataRow(100, 0, 101)]
+    public void WinAppInvalidTimedDragCannotExport(int duration, int firstTime, int lastTime)
+    {
+        RecordedUiTask task = CreateMouseTask(EnumUiTaskName.Drag);
+        task.DragGesture = new UiDragGesture
+        {
+            DurationMilliseconds = duration,
+            Points = new[] { new UiDragPoint(1, 2, firstTime), new UiDragPoint(10, 20, lastTime) }
+        };
+
+        Assert.Throws<ArgumentException>(() => WinAppCodeGenerator.Generate(new[] { task }));
+    }
+
+    [TestMethod]
+    public void WinAppEmptyTimedDragCannotExport()
+    {
+        RecordedUiTask task = CreateMouseTask(EnumUiTaskName.Drag);
+        task.DragGesture = new UiDragGesture { DurationMilliseconds = 100, Points = Array.Empty<UiDragPoint>() };
+
+        Assert.ThrowsExactly<ArgumentException>(() => WinAppCodeGenerator.Generate(new[] { task }));
     }
 
     [TestMethod]

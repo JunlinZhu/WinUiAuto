@@ -32,6 +32,37 @@ public sealed class ProgramTests
     }
 
     [TestMethod]
+    public void SingleSkillArgumentPreservesDefaultPlaybackOptions()
+    {
+        PlaybackOptions options = Program.ParsePlaybackOptions([@"C:\skills with spaces\SKILL.JSON"]);
+
+        Assert.AreEqual(new PlaybackOptions(), options);
+    }
+
+    [TestMethod]
+    public void FastPlaybackOnlyReducesStabilityDelay()
+    {
+        PlaybackOptions options = Program.ParsePlaybackOptions(["Calculator.winui-skill.json", "--fast-playback"]);
+        var defaults = new PlaybackOptions();
+
+        Assert.AreEqual(TimeSpan.FromMilliseconds(100), options.Stability.Delay);
+        Assert.AreEqual(2, options.Stability.MaxChecks);
+        Assert.AreEqual(defaults, options with { Stability = defaults.Stability });
+    }
+
+    [TestMethod]
+    [DataRow(new string[] { })]
+    [DataRow(new[] { "--fast-playback" })]
+    [DataRow(new[] { "recording.json", "--fast-playback" })]
+    [DataRow(new[] { "skill.json", "--unexpected" })]
+    [DataRow(new[] { "--fast-playback", "skill.json" })]
+    [DataRow(new[] { "skill.json", "--fast-playback", "--fast-playback" })]
+    public void InvalidPlaybackArgumentsAreRejected(string[] args)
+    {
+        Assert.ThrowsExactly<ArgumentException>(() => Program.ParsePlaybackOptions(args));
+    }
+
+    [TestMethod]
     [DataRow("[{\"controlType\":\"Window\",\"name\":\"Calculator\"},{\"controlType\":\"Button\",\"name\":\"Seven\"}]", "LeftClick on Button \"Seven\"")]
     [DataRow("[{\"controlType\":\"Button\"}]", "LeftClick on Button")]
     [DataRow("[{\"name\":\"Seven\"}]", "LeftClick \"Seven\"")]

@@ -15,10 +15,10 @@ dotnet msbuild -t:OpenAutomationStudio
 ```
 
 1. Record and verify your UI tasks in Studio, then stop recording.
-2. Click **C#** and save a project in a new or empty folder. Studio writes a
+2. Click **C#** and save a project. Studio writes a
    complete `Program.cs` and a `.csproj` referencing `UiAutomation.Windows`,
    then opens the project using its Windows file association. It does not run
-   the recording or overwrite existing project/source files.
+	  the recording. Studio asks before replacing either output file.
 3. To update this template instead, use the method also copied to the clipboard:
    replace the entire placeholder `RunGeneratedAutomation` in `Program.cs`.
    Keep `IGeneratedAutomation`, `WinUiAutomationAdapter`, and the STA entry point.
@@ -32,8 +32,9 @@ The initial placeholder only prints instructions; it does not send input.
 Generated code sends real mouse and keyboard input. Review it before running,
 and re-record or update node paths when the target desktop changes.
 It waits 250 milliseconds between UI tasks, without replaying recorded gaps;
-lookup retries still wait one second between attempts. Regenerate previously
-exported methods to apply the task waits.
+lookup waits 200 ms between bounds checks and one second after misses or retryable exceptions.
+It returns when consecutive rectangles match or after eight attempts. Regenerate previously
+exported methods to apply these changes.
 
 To locate Studio without launching it:
 

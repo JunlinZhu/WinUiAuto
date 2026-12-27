@@ -50,22 +50,25 @@ internal static class Program
         UiLocateResult LocateWithRetry(string nodePath)
         {
             int retries = 0;
+            UiRectangle? previousBounds = null;
             while (true)
             {
                 try
                 {
                     UiLocateResult located = automation.Locate(nodePath, new UiLocateOptions { Flash = true });
-                    if (located.Found || retries == 7)
+                    if (retries == 7 || (located.Found && located.Bounds == previousBounds))
                         return located;
+                    previousBounds = located.Found ? located.Bounds : null;
                 }
                 catch (UiAutomationException exception) when (retries < 7)
                 {
                     Console.WriteLine(exception.Message);
+                    previousBounds = null;
                 }
 
                 retries++;
                 Console.WriteLine($"Retrying locate ({retries}/7)...");
-                sleep(1000);
+                sleep(previousBounds.HasValue ? 200 : 1000);
             }
         }
 

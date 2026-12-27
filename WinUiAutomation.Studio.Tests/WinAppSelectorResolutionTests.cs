@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using UiAutomation.Windows;
 using WinUiAutomation.Studio;
 
 namespace WinUiAutomation.Studio.Tests;
@@ -7,6 +8,403 @@ namespace WinUiAutomation.Studio.Tests;
 [TestClass]
 public sealed class WinAppSelectorResolutionTests
 {
+    [TestMethod]
+    [DataRow("visible")]
+    [DataRow("offscreen")]
+    [DataRow("ambiguous")]
+    [DataRow("missing")]
+    [DataRow("wrong-class")]
+    [DataRow("unknown-visibility")]
+    [DataRow("missing-selector")]
+    [DataRow("search-failure")]
+    [DataRow("invoke-failure")]
+    public void YouTubeVideoTileUsesExactInvokeWithoutPointerFallback(string scenario)
+    {
+        const string tileClass = "ytLockupViewModelHost ytLockupViewModelVertical content-id-BwLn2HHF8dQ ytLockupViewModelFlexNone";
+        var window = new UiTreeNode(null) { Tag = "Window", Name = "YouTube", ClassName = "Chrome_WidgetWin_1" };
+        var root = new UiTreeNode(window) { Tag = "Document", AutomationId = "RootWebArea" };
+        var tile = new UiTreeNode(root) { Tag = "Group", ClassName = tileClass };
+        string generated = WinAppCodeGenerator.Generate([new RecordedUiTask([window, root, tile], EnumUiTaskName.LeftClick)]);
+        RunPowerShell("$scenario = '" + scenario + "'\n$tileClass = '" + tileClass + "'\n" + """
+            $script:searches = 0
+            $script:invokes = 0
+            function winapp {
+                $global:LASTEXITCODE = 0
+                if ($args[1] -eq 'list-windows') { return '[{"hwnd":123}]' }
+                if ($args -notcontains '-w' -or $args -contains '-a' -or $args[[Array]::IndexOf($args, '-w') + 1] -ne '123') { throw 'Lost explicit window' }
+                if ($args[1] -eq 'search') {
+                    if ($args -contains 'RootWebArea') { return '{"hasMore":false,"matches":[{"automationId":"RootWebArea","isOffscreen":false,"selector":"doc-1234"}]}' }
+                    $script:searches++
+                    if ($args -notcontains '--root' -or $args[[Array]::IndexOf($args, '--root') + 1] -ne 'doc-1234') { throw 'Lost recorded root' }
+                    if ($args -notcontains '--class-name' -or $args[[Array]::IndexOf($args, '--class-name') + 1] -cne $tileClass) { throw 'Changed video identity' }
+                    if ($scenario -eq 'search-failure') { $global:LASTEXITCODE = 2; return 'Search failed' }
+                    $matches = @()
+                    if ($scenario -ne 'missing') {
+                        $match = @{className=$tileClass;isOffscreen=($scenario -ne 'visible');selector='grp-abcd'}
+                        if ($scenario -eq 'wrong-class') { $match.className = 'ytLockupViewModelHost content-id-another-video' }
+                        if ($scenario -eq 'unknown-visibility') { $match.Remove('isOffscreen') }
+                        if ($scenario -eq 'missing-selector') { $match.Remove('selector') }
+                        $matches += $match
+                        if ($scenario -eq 'ambiguous') { $matches += $match }
+                    }
+                    return (@{hasMore=$false;matches=$matches} | ConvertTo-Json -Depth 5 -Compress)
+                }
+                if ($args[1] -ne 'invoke' -or $args[2] -ne 'grp-abcd') { throw 'Used pointer input or substituted another video' }
+                if ($args -notcontains '--action' -or $args[[Array]::IndexOf($args, '--action') + 1] -ne 'invoke') { throw 'Allowed pattern or ancestor fallback' }
+                if ($args -notcontains '--type' -or $args[[Array]::IndexOf($args, '--type') + 1] -ne 'Group') { throw 'Lost tile type' }
+                if ($args -notcontains '--class-name' -or $args[[Array]::IndexOf($args, '--class-name') + 1] -cne $tileClass) { throw 'Lost video identity' }
+                $script:invokes++
+                if ($scenario -eq 'invoke-failure') { $global:LASTEXITCODE = 2; return 'Invoke failed' }
+            }
+            $failure = ''
+            try { & {
+            """ + "\n" + generated + "\n" + """
+            } } catch { $failure = $_.Exception.Message }
+            $expectedInvokes = if ($scenario -in @('visible', 'offscreen', 'invoke-failure')) { 1 } else { 0 }
+            if ($script:searches -ne 1 -or $script:invokes -ne $expectedInvokes) { throw "Unexpected calls: $($script:searches)/$($script:invokes); $failure" }
+            if ($scenario -in @('visible', 'offscreen')) { if ($failure) { throw $failure } }
+            elseif ($scenario -in @('search-failure', 'invoke-failure')) {
+                if ($failure -notlike '*winapp failed at task 1 (exit 2)*') { throw "Unexpected native failure: $failure" }
+            } elseif ($scenario -eq 'missing-selector') {
+                if ($failure -notlike '*without a usable winapp selector*') { throw "Unexpected selector failure: $failure" }
+            } elseif ($failure -notlike '*Task 1 requires one matching ancestor*') { throw "Unexpected match failure: $failure" }
+            """);
+    }
+
+    [TestMethod]
+    [DataRow(EnumUiTaskName.RightClick, "Chrome_WidgetWin_1", "Group", "ytLockupViewModelHost content-id-video", false)]
+    [DataRow(EnumUiTaskName.LeftDblClick, "Chrome_WidgetWin_1", "Group", "ytLockupViewModelHost content-id-video", false)]
+    [DataRow(EnumUiTaskName.LeftClick, "OtherWindow", "Group", "ytLockupViewModelHost content-id-video", false)]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Button", "ytLockupViewModelHost content-id-video", false)]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Group", "other-ytLockupViewModelHost content-id-video", false)]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Group", "ytLockupViewModelHost content-id-", false)]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Group", "contains:ytLockupViewModelHost content-id-video", false)]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Group", "ytLockupViewModelHost content-id-video", true)]
+    public void VideoInvocationRequiresPrimaryClickAndRetainedExactContentClass(EnumUiTaskName action, string windowClass,
+        string type, string className, bool omitClass)
+    {
+        var window = new UiTreeNode(null) { Tag = "Window", Name = "YouTube", ClassName = windowClass };
+        var tile = new UiTreeNode(window) { Tag = type, Name = "Video", ClassName = className };
+        string generated = WinAppCodeGenerator.Generate([new RecordedUiTask([window, tile], action)], removeClassName: omitClass);
+        StringAssert.Contains(generated, "winapp ui click ");
+        Assert.IsFalse(generated.Contains("winapp ui invoke ", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    [DataRow("unique")]
+    [DataRow("omit-class")]
+    [DataRow("missing")]
+    [DataRow("ambiguous")]
+    [DataRow("wrong-title")]
+    [DataRow("wrong-class")]
+    [DataRow("wrong-case")]
+    [DataRow("missing-fields")]
+    [DataRow("invalid-handle")]
+    [DataRow("missing-handle")]
+    [DataRow("native-failure")]
+    [DataRow("fallback-failure")]
+    [DataRow("override")]
+    [DataRow("pattern-title")]
+    [DataRow("primary-unique")]
+    [DataRow("primary-ambiguous")]
+    public void RecordedWindowFallbackRequiresExactUniqueIdentityAndPreservesOverrides(string scenario)
+    {
+        var window = new UiTreeNode(null)
+        {
+            Tag = "Window",
+            Name = scenario == "pattern-title" ? "contains:Copilot" : "Copilot",
+            ClassName = "Chrome_WidgetWin_1"
+        };
+        var target = new UiTreeNode(window) { Tag = "Button", AutomationId = "target-id" };
+        string generated = WinAppCodeGenerator.Generate([new RecordedUiTask([window, target], EnumUiTaskName.LeftClick)],
+            removeClassName: scenario == "omit-class");
+        RunPowerShell("$scenario = '" + scenario + "'\n" + """
+            $script:discoveries = 0
+            $script:clicks = 0
+            function winapp {
+                $global:LASTEXITCODE = 0
+                if ($args[1] -eq 'list-windows') {
+                    $script:discoveries++
+                    if ($script:discoveries -eq 1) {
+                        $expectedApp = if ($scenario -eq 'override') { 'override' } else { 'Copilot' }
+                        if ($args -notcontains '-a' -or $args[[Array]::IndexOf($args, '-a') + 1] -cne $expectedApp) { throw 'Changed primary app discovery' }
+                        if ($scenario -eq 'native-failure') { $global:LASTEXITCODE = 2; return 'Native failure' }
+                        if ($scenario -eq 'primary-unique') { return '[{"hwnd":123}]' }
+                        if ($scenario -eq 'primary-ambiguous') { return '[{"hwnd":123},{"hwnd":456}]' }
+                        return '[]'
+                    }
+                    if ($args -contains '-a' -or $script:discoveries -ne 2) { throw 'Invalid fallback discovery' }
+                    switch ($scenario) {
+                        'fallback-failure' { $global:LASTEXITCODE = 2; return 'Native fallback failure' }
+                        'missing' { return '[]' }
+                        'ambiguous' { return '[{"hwnd":123,"title":"Copilot","className":"Chrome_WidgetWin_1"},{"hwnd":456,"title":"Copilot","className":"Chrome_WidgetWin_1"}]' }
+                        'wrong-title' { return '[{"hwnd":123,"title":"Microsoft Copilot","className":"Chrome_WidgetWin_1"}]' }
+                        'wrong-class' { return '[{"hwnd":123,"title":"Copilot","className":"OtherClass"}]' }
+                        'wrong-case' { return '[{"hwnd":123,"title":"copilot","className":"Chrome_WidgetWin_1"}]' }
+                        'missing-fields' { return '[{"hwnd":123}]' }
+                        'invalid-handle' { return '[{"hwnd":0,"title":"Copilot","className":"Chrome_WidgetWin_1"}]' }
+                        'missing-handle' { return '[{"title":"Copilot","className":"Chrome_WidgetWin_1"}]' }
+                        default { return '[{"hwnd":999,"title":"Copilot","className":"OtherClass"},{"hwnd":123,"title":"Copilot","className":"Chrome_WidgetWin_1"}]' }
+                    }
+                }
+                if ($args[1] -ne 'click' -or $args[2] -ne 'target-id') { throw 'Unexpected action' }
+                $script:clicks++
+                if ($scenario -eq 'primary-ambiguous') {
+                    if ($args -notcontains '-a' -or $args -contains '-w') { throw 'Changed app ambiguity handling' }
+                    $global:LASTEXITCODE = 1
+                    return 'Ambiguous action'
+                }
+                if ($args -notcontains '-w' -or $args -contains '-a' -or $args[[Array]::IndexOf($args, '-w') + 1] -ne '123') { throw 'Did not pin exact window' }
+            }
+            $failure = ''
+            $override = if ($scenario -eq 'override') { 'override' } else { '' }
+            try { & {
+            """ + "\n" + generated + "\n} -App $override\n" + """
+            } catch { $failure = $_.Exception.Message }
+            $success = $scenario -in @('unique', 'omit-class', 'primary-unique')
+            $expectedDiscoveries = if ($scenario -in @('native-failure', 'override', 'pattern-title', 'primary-unique', 'primary-ambiguous')) { 1 } else { 2 }
+            $expectedClicks = if ($success -or $scenario -eq 'primary-ambiguous') { 1 } else { 0 }
+            if ($script:discoveries -ne $expectedDiscoveries -or $script:clicks -ne $expectedClicks) { throw "Unexpected calls: $($script:discoveries)/$($script:clicks); $failure" }
+            if ($success) { if ($failure) { throw $failure } }
+            else {
+                $expectedFailure = switch ($scenario) {
+                    'native-failure' { '*window discovery failed at task 1 (exit 2)*' }
+                    'fallback-failure' { '*recorded window discovery failed at task 1 (exit 2)*' }
+                    'override' { '*no matching window for app*override*' }
+                    'pattern-title' { '*no matching window for app*Copilot*' }
+                    'primary-ambiguous' { '*winapp failed at task 1 (exit 1)*' }
+                    { $_ -in @('invalid-handle', 'missing-handle') } { '*without a usable handle*' }
+                    default { '*requires exactly one recorded window*' }
+                }
+                if ($failure -notlike $expectedFailure) { throw "Unexpected failure: $failure" }
+            }
+            """);
+    }
+
+    [TestMethod]
+    [DataRow("success", false, false, false)]
+    [DataRow("success", true, false, false)]
+    [DataRow("success", false, true, false)]
+    [DataRow("success", false, false, true)]
+    [DataRow("missing", false, false, false)]
+    [DataRow("native-failure", false, false, false)]
+    [DataRow("ambiguous", false, false, false)]
+    [DataRow("stale", false, false, false)]
+    public void YouTubeAdSkipUsesRecordedNameAndBoundedWaitWithoutInputFallback(string scenario, bool omitName, bool omitClass, bool omitId)
+    {
+        var window = new UiTreeNode(null) { Tag = "Window", Name = "YouTube", ClassName = "Chrome_WidgetWin_1" };
+        var root = new UiTreeNode(window) { Tag = "Group", Name = "YouTube Video Player", AutomationId = "movie_player", ClassName = "html5-video-player" };
+        var target = new UiTreeNode(root) { Tag = "Button", Name = "Skip", AutomationId = "skip-button:2", ClassName = "ytp-skip-ad-button ytp-skip-ad-button-fix-fullscreen-grid" };
+        string generated = WinAppCodeGenerator.Generate([new RecordedUiTask([window, root, target], EnumUiTaskName.LeftClick)],
+            removeName: omitName, removeClassName: omitClass, removeAutoId: omitId);
+        RunPowerShell("$scenario = '" + scenario + "'\n$omitName = $" + omitName.ToString().ToLowerInvariant() +
+            "\n$omitClass = $" + omitClass.ToString().ToLowerInvariant() + "\n" + """
+            $script:calls = [Collections.Generic.List[object]]::new()
+            function winapp {
+                $script:calls.Add(@($args))
+                $global:LASTEXITCODE = 0
+                if ($args[1] -eq 'list-windows') { return '[{"hwnd":123}]' }
+                if ($args -notcontains '-w' -or $args -contains '-a' -or $args[[Array]::IndexOf($args, '-w') + 1] -ne '123') { throw 'Lost explicit window scope' }
+                if ($args[1] -eq 'search') {
+                    return '{"hasMore":false,"matches":[{"name":"YouTube Video Player","automationId":"movie_player","className":"html5-video-player","isOffscreen":false,"selector":"grp-1234"}]}'
+                }
+                if ($args[1] -notin @('wait-for', 'click')) { throw 'Unexpected command or input fallback' }
+                $expected = if ($omitName) { 'skip-button:2' } else { 'Skip' }
+                if ($args[2] -ne $expected) { throw 'Did not respect recorded name preference or name omission' }
+                if ($args -notcontains '--type' -or $args[[Array]::IndexOf($args, '--type') + 1] -ne 'Button') { throw 'Lost button type constraint' }
+                if ($args -notcontains '--root' -or $args[[Array]::IndexOf($args, '--root') + 1] -ne 'grp-1234') { throw 'Lost player root constraint' }
+                if (($args -contains '--class-name') -eq $omitClass) { throw 'Ignored class omission' }
+                if (-not $omitClass -and $args[[Array]::IndexOf($args, '--class-name') + 1] -ne 'ytp-skip-ad-button ytp-skip-ad-button-fix-fullscreen-grid') { throw 'Lost ad class constraint' }
+                if ($args[1] -eq 'wait-for') {
+                    if ($args -notcontains '--timeout' -or $args[[Array]::IndexOf($args, '--timeout') + 1] -ne '7000') { throw 'Unbounded or incorrect availability wait' }
+                    if ($scenario -in @('missing', 'native-failure')) {
+                        $global:LASTEXITCODE = if ($scenario -eq 'native-failure') { 2 } else { 1 }
+                        return 'Ad Skip unavailable'
+                    }
+                    # The current button ID differs from the recording; its name is unchanged.
+                    return '{"name":"Skip","automationId":"skip-button:9"}'
+                }
+                if ($script:calls.Count -ne 4 -or $script:calls[2][1] -ne 'wait-for') { throw 'Clicked before waiting or after another action' }
+                if ($scenario -in @('ambiguous', 'stale')) { $global:LASTEXITCODE = 1; return "Rejected $scenario target" }
+            }
+            $failure = ''
+            try { & {
+            """ + "\n" + generated + "\n" + """
+            } } catch { $failure = $_.Exception.Message }
+            $waitFailed = $scenario -in @('missing', 'native-failure')
+            $expectedCalls = if ($waitFailed) { 3 } else { 4 }
+            if ($script:calls.Count -ne $expectedCalls) { throw "Unexpected calls: $($script:calls.Count); $failure" }
+            if ($scenario -eq 'success') { if ($failure) { throw $failure } }
+            elseif ($waitFailed) {
+                $exit = if ($scenario -eq 'native-failure') { 2 } else { 1 }
+                if ($failure -notlike "*ad Skip wait failed at task 1 (exit $exit)*absent or not yet skippable*") { throw "Unexpected failure: $failure" }
+                if (@($script:calls | Where-Object { $_[1] -eq 'click' }).Count -ne 0) { throw 'Clicked despite unavailable ad' }
+            } elseif ($failure -notlike '*winapp failed at task 1 (exit 1)*') { throw "Unexpected failure: $failure" }
+            """);
+    }
+
+    [TestMethod]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Button", "ytp-skip-ad-button", "Skip", true, "Skip")]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Button", "ytp-skip-ad-button", "", true, "skip-button:2")]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Button", "ytp-skip-ad-button", "contains:Skip", true, "skip-button:2")]
+    [DataRow(EnumUiTaskName.RightClick, "Chrome_WidgetWin_1", "Button", "ytp-skip-ad-button", "Skip", false, "skip-button:2")]
+    [DataRow(EnumUiTaskName.LeftDblClick, "Chrome_WidgetWin_1", "Button", "ytp-skip-ad-button", "Skip", false, "skip-button:2")]
+    [DataRow(EnumUiTaskName.LeftClick, "OtherWindow", "Button", "ytp-skip-ad-button", "Skip", false, "skip-button:2")]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Group", "ytp-skip-ad-button", "Skip", false, "skip-button:2")]
+    [DataRow(EnumUiTaskName.LeftClick, "Chrome_WidgetWin_1", "Button", "other-ytp-skip-ad-button", "Skip", false, "skip-button:2")]
+    public void AdSkipPreferenceIsLimitedToExactClassTokenAndExactEnabledName(EnumUiTaskName action, string windowClass,
+        string type, string className, string name, bool shouldWait, string selector)
+    {
+        var window = new UiTreeNode(null) { Tag = "Window", Name = "YouTube", ClassName = windowClass };
+        var target = new UiTreeNode(window) { Tag = type, Name = name, AutomationId = "skip-button:2", ClassName = className };
+        string generated = WinAppCodeGenerator.Generate([new RecordedUiTask([window, target], action)]);
+        StringAssert.Contains(generated, "winapp ui " + (action == EnumUiTaskName.RightClick ? "get-property " : "click ") + "'" + selector + "'");
+        Assert.AreEqual(shouldWait ? 1 : 0, generated.Split("winapp ui wait-for ").Length - 1);
+        if (shouldWait)
+            StringAssert.Contains(generated, "winapp ui wait-for '" + selector + "'");
+    }
+
+    [TestMethod]
+    [DataRow("success", false)]
+    [DataRow("success", true)]
+    [DataRow("unsupported", false)]
+    [DataRow("missing", false)]
+    [DataRow("ambiguous", false)]
+    [DataRow("stale", false)]
+    [DataRow("native-failure", false)]
+    public void NativeMenuPrimaryClickUsesExactInvokeWithoutPointerFallback(string scenario, bool omitClass)
+    {
+        var window = new UiTreeNode(null) { Tag = "Window", Name = "YouTube", ClassName = "Chrome_WidgetWin_1" };
+        var root = new UiTreeNode(window) { Tag = "Pane", Name = "contains:YouTube", ClassName = "BrowserRootView" };
+        var menu = new UiTreeNode(root) { Tag = "MenuItem", Name = "Copy", ClassName = "MenuItemView" };
+        string generated = WinAppCodeGenerator.Generate([new RecordedUiTask([window, root, menu], EnumUiTaskName.LeftClick)], removeClassName: omitClass);
+        RunPowerShell("$scenario = '" + scenario + "'\n$omitClass = $" + omitClass.ToString().ToLowerInvariant() + "\n" + """
+            $script:calls = [Collections.Generic.List[object]]::new()
+            function winapp {
+                $script:calls.Add(@($args))
+                $global:LASTEXITCODE = 0
+                if ($args[1] -eq 'list-windows') { return '[{"hwnd":123}]' }
+                if ($args -notcontains '-w' -or $args -contains '-a' -or $args[[Array]::IndexOf($args, '-w') + 1] -ne '123') { throw 'Lost explicit window scope' }
+                if ($args[1] -eq 'search') {
+                    return '{"hasMore":false,"matches":[{"name":"YouTube","className":"BrowserRootView","automationId":"","isOffscreen":false,"selector":"pane-1234"}]}'
+                }
+                if ($args[1] -ne 'invoke' -or $args[2] -ne 'Copy') { throw 'Native menu command used pointer input or a different target' }
+                if ($args -notcontains '--action' -or $args[[Array]::IndexOf($args, '--action') + 1] -ne 'invoke') { throw 'Allowed automatic pattern/ancestor fallback' }
+                if ($args -notcontains '--type' -or $args[[Array]::IndexOf($args, '--type') + 1] -ne 'MenuItem') { throw 'Lost menu type constraint' }
+                if ($args -notcontains '--root' -or $args[[Array]::IndexOf($args, '--root') + 1] -ne 'pane-1234') { throw 'Lost recorded root scope' }
+                if (($args -contains '--class-name') -eq $omitClass) { throw 'Ignored class omission option' }
+                if (-not $omitClass -and $args[[Array]::IndexOf($args, '--class-name') + 1] -ne 'MenuItemView') { throw 'Lost native menu class constraint' }
+                if ($scenario -ne 'success') {
+                    $global:LASTEXITCODE = if ($scenario -eq 'native-failure') { 2 } else { 1 }
+                    return "Native invoke rejected $scenario"
+                }
+            }
+            $failure = ''
+            try { & {
+            """ + "\n" + generated + "\n" + """
+            } } catch { $failure = $_.Exception.Message }
+            if ($script:calls.Count -ne 3) { throw "Unexpected commands after invoke failure: $($script:calls.Count); $failure" }
+            if (@($script:calls | Where-Object { $_[1] -in @('click', 'focus', 'send-keys') }).Count -ne 0) { throw 'Forced foreground or injected pointer/keyboard input' }
+            if ($scenario -eq 'success') { if ($failure) { throw $failure } }
+            else {
+                $exit = if ($scenario -eq 'native-failure') { 2 } else { 1 }
+                if ($failure -notlike "*winapp failed at task 1 (exit $exit)*") { throw "Unexpected failure: $failure" }
+            }
+            """);
+    }
+
+    [TestMethod]
+    [DataRow(EnumUiTaskName.RightClick, "MenuItem", "MenuItemView")]
+    [DataRow(EnumUiTaskName.LeftDblClick, "MenuItem", "MenuItemView")]
+    [DataRow(EnumUiTaskName.LeftClick, "MenuItem", "OtherMenuClass")]
+    [DataRow(EnumUiTaskName.LeftClick, "Button", "MenuItemView")]
+    public void OtherClicksRetainPointerBehavior(EnumUiTaskName action, string type, string className)
+    {
+        var window = new UiTreeNode(null) { Tag = "Window", Name = "YouTube", ClassName = "Chrome_WidgetWin_1" };
+        var target = new UiTreeNode(window) { Tag = type, Name = "Copy", ClassName = className };
+        string generated = WinAppCodeGenerator.Generate([new RecordedUiTask([window, target], action)]);
+        StringAssert.Contains(generated, "winapp ui click ");
+        Assert.IsFalse(generated.Contains("winapp ui invoke ", StringComparison.Ordinal));
+        if (action == EnumUiTaskName.RightClick)
+            StringAssert.Contains(generated, "--right");
+        if (action == EnumUiTaskName.LeftDblClick)
+            StringAssert.Contains(generated, "--double");
+    }
+
+    [TestMethod]
+    [DataRow("success", 0)]
+    [DataRow("success", 1)]
+    [DataRow("duplicate-leaf", 1)]
+    [DataRow("missing-leaf", 1)]
+    [DataRow("ambiguous-parent", 1)]
+    [DataRow("missing-parent", 1)]
+    [DataRow("native-failure", 2)]
+    [DataRow("invalid-no-match", 1)]
+    public void MissingBrowserAncestorUsesUniqueFartherRootWithoutWeakeningLeafValidation(string scenario, int emptyExitCode)
+    {
+        var window = new UiTreeNode(null) { Tag = "Window", Name = "YouTube", ClassName = "Chrome_WidgetWin_1" };
+        var document = new UiTreeNode(window) { Tag = "Document", Name = "YouTube", AutomationId = "RootWebArea" };
+        var center = new UiTreeNode(document) { Tag = "Group", AutomationId = "center", ClassName = "style-scope ytd-masthead" };
+        var leaf = new UiTreeNode(center) { Tag = "Group", ClassName = "ytSearchboxComponentInputBox" };
+        string generated = WinAppCodeGenerator.Generate([new RecordedUiTask([window, document, center, leaf], EnumUiTaskName.LeftClick)]);
+        int start = generated.IndexOf("function Test-WinAppField", StringComparison.Ordinal);
+        int action = generated.IndexOf("# Resolve the recorded ancestor", start, StringComparison.Ordinal);
+        Assert.IsTrue(start >= 0 && action > start);
+        RunPowerShell("$scenario = '" + scenario + "'\n$emptyExitCode = " + emptyExitCode + "\n" + generated[start..action] + "\n" + """
+            $ErrorActionPreference = 'Stop'
+            Set-StrictMode -Version Latest
+            $targetApp = 'YouTube'
+            $targetWindow = @('-w', '123')
+            $script:calls = [Collections.Generic.List[object]]::new()
+            function New-Match([string] $Id, [string] $Name, [string] $Class, [string] $Selector) {
+                return @{automationId=$Id;name=$Name;className=$Class;selector=$Selector;isOffscreen=$false}
+            }
+            function winapp {
+                $script:calls.Add(@($args))
+                $global:LASTEXITCODE = 0
+                if ($args -notcontains '-w' -or $args -contains '-a' -or $args[[Array]::IndexOf($args, '-w') + 1] -ne '123') { throw 'Search/action lost explicit window' }
+                if ($args[1] -eq 'click') {
+                    if ($scenario -ne 'success' -or $args[2] -ne 'grp-1234') { throw 'Input was sent to an unvalidated target' }
+                    return
+                }
+                if ($args[1] -ne 'search') { throw 'Unexpected UI command' }
+                $matches = @()
+                if ($args -contains 'center') {
+                    $global:LASTEXITCODE = $emptyExitCode
+                    $count = if ($scenario -eq 'invalid-no-match') { 1 } else { 0 }
+                    return (@{matchCount=$count;hasMore=$false;matches=@()} | ConvertTo-Json -Depth 5 -Compress)
+                }
+                if ($args -contains 'RootWebArea') {
+                    if ($scenario -eq 'missing-parent') { $global:LASTEXITCODE = 1 }
+                    else { $matches += New-Match 'RootWebArea' 'YouTube' '' 'doc-1234' }
+                    if ($scenario -eq 'ambiguous-parent') { $matches += New-Match 'RootWebArea' 'YouTube' '' 'doc-5678' }
+                } else {
+                    if ($args -notcontains '--root' -or $args[[Array]::IndexOf($args, '--root') + 1] -ne 'doc-1234') { throw 'Leaf search is not scoped to the validated parent' }
+                    if ($scenario -eq 'missing-leaf') { $global:LASTEXITCODE = 1 }
+                    else { $matches += New-Match '' '' 'ytSearchboxComponentInputBox' 'grp-1234' }
+                    if ($scenario -eq 'duplicate-leaf') { $matches += New-Match '' '' 'ytSearchboxComponentInputBox' 'grp-5678' }
+                }
+                return (@{matchCount=$matches.Count;hasMore=$false;matches=@($matches)} | ConvertTo-Json -Depth 5 -Compress)
+            }
+            $failure = ''
+            try { & {
+            """ + "\n" + generated[action..] + "\n" + """
+            } } catch { $failure = $_.Exception.Message }
+            $expectedCalls = switch ($scenario) {
+                'success' { 4 }
+                { $_ -in @('duplicate-leaf', 'missing-leaf') } { 3 }
+                { $_ -in @('ambiguous-parent', 'missing-parent') } { 2 }
+                default { 1 }
+            }
+            if ($script:calls.Count -ne $expectedCalls) { throw "Unexpected call count $($script:calls.Count); failure: $failure" }
+            if ($scenario -eq 'success') { if ($failure) { throw $failure } }
+            else {
+                if (-not $failure) { throw 'Accepted missing/ambiguous target or invalid native result' }
+                if (@($script:calls | Where-Object { $_[1] -eq 'click' }).Count -ne 0) { throw 'Sent input after validation failed' }
+            }
+            """);
+    }
+
     [TestMethod]
     [DataRow("unique")]
     [DataRow("scoped")]
@@ -569,6 +967,62 @@ public sealed class WinAppSelectorResolutionTests
         var root = new UiTreeNode(window) { Tag = "Group", AutomationId = "recorded-root" };
         var leaf = new UiTreeNode(root) { Tag = "Group", ClassName = "LeafClass" };
         return new RecordedUiTask([window, root, leaf], EnumUiTaskName.LeftClick);
+    }
+
+    [TestMethod]
+    [DataRow("success")]
+    [DataRow("lookup-failure")]
+    [DataRow("missing-bounds")]
+    [DataRow("invalid-bounds")]
+    [DataRow("drag-failure")]
+    public void GeneratedTimedDragUsesLiveBoundsAndStopsOnFailures(string scenario)
+    {
+        var task = CreateTask();
+        task.UiTaskName = EnumUiTaskName.Drag;
+        task.LeftLocal = 25;
+        task.TopLocal = 17;
+        task.DragGesture = new UiDragGesture
+        {
+            DurationMilliseconds = 235,
+            Points = new[] { new UiDragPoint(1, 0, 0), new UiDragPoint(2, 0, 78) }
+        };
+        string generated = WinAppCodeGenerator.Generate([task]);
+        int start = generated.IndexOf("Write-Warning 'Task 1: WinApp approximates", StringComparison.Ordinal);
+        Assert.IsTrue(start >= 0);
+        RunPowerShell("$scenario = '" + scenario + "'\n" + """
+            $ErrorActionPreference = 'Stop'
+            Set-StrictMode -Version Latest
+            $targetWindow = @('-w', '123')
+            $targetSelector = 'live-leaf'
+            $targetRoot = 'live-root'
+            $targetActionOptions = @()
+            $script:calls = [Collections.Generic.List[object]]::new()
+            function winapp {
+                $script:calls.Add(@($args))
+                $global:LASTEXITCODE = 0
+                if ($args[1] -eq 'get-property') {
+                    if ($scenario -eq 'lookup-failure') { $global:LASTEXITCODE = 5; return 'Invalid JSON' }
+                    if ($scenario -eq 'missing-bounds') { return '{"element":null}' }
+                    if ($scenario -eq 'invalid-bounds') { return '{"element":{"x":100,"y":200,"width":0,"height":30}}' }
+                    return '{"element":{"x":100,"y":200,"width":100,"height":30}}'
+                }
+                if ($args[1] -ne 'drag') { throw 'Unexpected UI command' }
+                if (($args -join ' ') -ne 'ui drag 125,217 127,217 -w 123 --hold-ms 0 --dwell-ms 235') { throw 'Incorrect drag arguments' }
+                if ($scenario -eq 'drag-failure') { $global:LASTEXITCODE = 6 }
+            }
+            $failure = ''
+            try { & {
+            """ + "\n" + generated[start..] + "\n" + """
+            } } catch { $failure = $_.Exception.Message }
+            $expectedCalls = if ($scenario -in @('success', 'drag-failure')) { 2 } else { 1 }
+            if ($script:calls.Count -ne $expectedCalls) { throw 'Input continued after a lookup/bounds failure' }
+            switch ($scenario) {
+                'success' { if ($failure) { throw $failure } }
+                'lookup-failure' { if ($failure -notlike '*winapp failed at task 1 (exit 5)*') { throw "Unexpected failure: $failure" } }
+                'drag-failure' { if ($failure -notlike '*winapp failed at task 1 (exit 6)*') { throw "Unexpected failure: $failure" } }
+                default { if ($failure -notlike '*Target has no usable bounding rectangle*') { throw "Unexpected failure: $failure" } }
+            }
+            """);
     }
 
     [TestMethod]

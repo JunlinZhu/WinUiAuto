@@ -429,8 +429,7 @@ internal static class Program
     private static async Task<int> RunStudioAsync(Options options, string skillPath)
     {
         if (options.Runner is null || !File.Exists(options.Runner)) throw new FileNotFoundException("Studio runner was not found. Build Studio or pass --runner.", options.Runner);
-        var info = new ProcessStartInfo(options.Runner) { UseShellExecute = false };
-        info.ArgumentList.Add(skillPath);
+        ProcessStartInfo info = CreateStudioStartInfo(options.Runner, skillPath);
         using Process process = Process.Start(info) ?? throw new InvalidOperationException("Studio process did not start.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(options.TimeoutSeconds));
         try { await process.WaitForExitAsync(timeout.Token); }
@@ -442,6 +441,13 @@ internal static class Program
             return 1;
         }
         return process.ExitCode;
+    }
+    internal static ProcessStartInfo CreateStudioStartInfo(string runner, string skillPath)
+    {
+        var info = new ProcessStartInfo(runner) { UseShellExecute = false };
+        info.ArgumentList.Add(skillPath);
+        info.ArgumentList.Add("--fast-playback");
+        return info;
     }
     private static string FindRecordedTasksDirectory()
     {

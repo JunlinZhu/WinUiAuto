@@ -86,6 +86,14 @@ namespace WinUiAutomation.Studio
             }
         }
 
+        internal static PlaybackOptions CreatePlaybackOptions() => new PlaybackOptions
+        {
+            LocateRetry = new RetryPolicy { MaxAttempts = 8, Delay = TimeSpan.FromMilliseconds(1000) },
+            MaximumTaskDelay = TimeSpan.Zero,
+            InterTaskDelay = TimeSpan.FromMilliseconds(250),
+            PostActionDelay = TimeSpan.Zero
+        };
+
         private static PlaybackResult PlayRecordedUiTasks(CancellationTokenSource playbackCancellation, Action<PlaybackTaskResult> taskCompleted, bool initializeAutomation)
         {
             try
@@ -111,7 +119,7 @@ namespace WinUiAutomation.Studio
                     ? null
                     : new Progress<PlaybackProgress>(update => MainWindow.ScrollToTask(recordedTasks[update.Index]));
                 var playback = new AutomationPlayback(UiAutoLib.Automation);
-                return playback.Play(tasks, progress: progress, cancellationToken: playbackCancellation.Token, taskCompleted: taskCompleted);
+                return playback.Play(tasks, CreatePlaybackOptions(), progress: progress, cancellationToken: playbackCancellation.Token, taskCompleted: taskCompleted);
             }
             finally
             {

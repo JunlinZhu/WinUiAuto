@@ -32,6 +32,7 @@ private:
     int CountMatchingIdentityAttributes(IUIAutomationElement* pElement, const NodeSegment& seg, bool isLeafSegment);
     std::vector<ComPtr<IUIAutomationElement>> FindMatchingChildren( BOOL fallbackToPosMatch, IUIAutomationElement* pParent, const NodeSegment& seg, bool isLeafSegment);
     bool ResolveNodePath(IUIAutomationElement* pParent, const std::vector<NodeSegment>& segments, size_t index, bool arrivedViaFallback, ComPtr<IUIAutomationElement>& outElement, bool& outUsedFallback, ComPtr<IUIAutomationElement>& outLastMatch, size_t& outNextSegment);
+    bool FindOwnedMenuItem(IUIAutomationElement* rootView, const std::vector<NodeSegment>& segments, size_t popupIndex, ComPtr<IUIAutomationElement>& outElement);
     bool FindLeafByDescendantSearch(IUIAutomationElement* pParent, const std::vector<NodeSegment>& segments, size_t firstSegment, ComPtr<IUIAutomationElement>& outElement);
     size_t m_lastFailedSegment = SIZE_MAX;
     bool m_strictAttributeMatching = false;
