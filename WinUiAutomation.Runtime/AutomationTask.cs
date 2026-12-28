@@ -33,10 +33,19 @@ public sealed record AutomationTask
     public int DeltaX { get; init; }
     public int DeltaY { get; init; }
     public UiDragGesture? DragGesture { get; init; }
+    public UiWheelGesture? WheelGesture { get; init; }
     public TimeSpan DelayBefore { get; init; }
 
-    internal void ValidateDragGesture()
+    internal void ValidateGestures()
     {
+        if (WheelGesture is not null)
+        {
+            if (Action != AutomationTaskAction.MouseWheel || !string.IsNullOrWhiteSpace(NodePath))
+                throw new ArgumentException("Timed wheel input requires a targetless wheel task.", nameof(WheelGesture));
+            WheelGesture.Validate();
+            if (WheelGesture.Points.Sum(p => (long)p.Delta) != DeltaY)
+                throw new ArgumentException("Wheel events must match the total scroll delta.", nameof(WheelGesture));
+        }
         if (DragGesture is null) return;
         if (Action != AutomationTaskAction.Drag)
             throw new ArgumentException("Only drag tasks may contain a timed drag gesture.", nameof(DragGesture));

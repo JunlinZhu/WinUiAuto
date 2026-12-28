@@ -34,6 +34,7 @@ namespace WinUiAutomation.Studio
 
         public int RecordedGapMs { get; set; }
         public UiDragGesture DragGesture { get; set; }
+        public UiWheelGesture WheelGesture { get; set; }
 
         internal AutomationTask ToAutomationTask(bool removeName, bool removeClassName = false, bool removeAutoId = false)
         {
@@ -65,6 +66,7 @@ namespace WinUiAutomation.Studio
                 DeltaX = DeltaX,
                 DeltaY = DeltaY,
                 DragGesture = DragGesture,
+                WheelGesture = WheelGesture,
                 DelayBefore = TimeSpan.FromMilliseconds(RecordedGapMs)
             };
         }
@@ -401,6 +403,7 @@ namespace WinUiAutomation.Studio
                 DeltaX = task.DeltaX,
                 DeltaY = task.DeltaY,
                 DragGesture = task.DragGesture,
+                WheelGesture = task.WheelGesture,
                 RecordedGapMs = checked((int)task.DelayBefore.TotalMilliseconds)
             };
         }
@@ -677,6 +680,15 @@ namespace WinUiAutomation.Studio
 
             if (this.UiTaskName == EnumUiTaskName.MouseWheel)
             {
+                if (WheelGesture != null)
+                {
+                    WheelGesture.Validate();
+                    sb.AppendLine("new UiWheelGesture { Points = new UiWheelPoint[] {");
+                    foreach (var p in WheelGesture.Points)
+                        sb.AppendLine($"    new({p.ScreenX}, {p.ScreenY}, {p.Delta}, {p.ElapsedMilliseconds}),");
+                    sb.AppendLine("} }.Replay(p => automation.PerformMouseAction(UiAction.MouseWheel, default, p.ScreenX, p.ScreenY, 1, p.Delta));");
+                    return sb.ToString();
+                }
                 string bounds = nOrderFocused >= 0 && nOrderFocused < nOrder
                     ? $"located{nOrderFocused}.Bounds"
                     : "default";
@@ -763,7 +775,11 @@ namespace WinUiAutomation.Studio
                 {
                     if (this._strDescription == null)
                     {
-                        if (this.UiTaskName == EnumUiTaskName.KeyboardInput)
+                        if (WheelGesture != null)
+                        {
+                            this._strDescription = $"MouseWheel at screen ({LeftLocal},{TopLocal}), {WheelGesture.Points.Count} events, delta {DeltaY}, {WheelGesture.Points[^1].ElapsedMilliseconds} ms";
+                        }
+                        else if (this.UiTaskName == EnumUiTaskName.KeyboardInput)
                         {
                             var keyboardTaskDescription = GenerateUiAutomationCode.GetDecodedKeyboardInput(this.Base64Text, this.CapsLock, this.NumLock, this.ScrollLock);
                             StringBuilder sb = new StringBuilder();

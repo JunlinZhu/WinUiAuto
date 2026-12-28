@@ -186,7 +186,7 @@ namespace WinUiAutomation.Studio
 
                 case WM_MOUSEWHEEL:
                     short zDelta = (short)(mhs.mouseData >> 16);
-                    MouseEventHandler.MouseWheel(left, top, zDelta);
+                    MouseEventHandler.MouseWheel(left, top, zDelta, mhs.time);
                     break;
 
                 case WM_LBUTTONDOWN:

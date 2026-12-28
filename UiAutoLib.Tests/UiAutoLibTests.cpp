@@ -332,6 +332,22 @@ namespace UiAutoLibTests
             Assert::IsTrue(state.find(L"contentAreaContextMenu") == std::wstring::npos);
         }
 
+        TEST_METHOD(EqualBoundsParentFallbackWorksWithEveryOmitMask)
+        {
+            EqualBoundsWindow testWindow;
+            RECT expected{};
+            const auto parentPath = CaptureParentPath(testWindow, expected);
+            FindUiByPath finder;
+            for (int omit = 0; omit <= 7; ++omit) {
+                const auto path = AppendMissingLeaf(parentPath, Geometry(expected) + L",\"omit\":" + std::to_wstring(omit));
+                RECT rect{};
+                std::wstring state;
+                Assert::IsTrue(finder.FindElement(path, FALSE, rect, state) == S_OK);
+                Assert::IsTrue(EqualRect(&expected, &rect) != FALSE);
+                Assert::IsTrue(state.find(L"controlType=Button,automationId=101") != std::wstring::npos);
+            }
+        }
+
         TEST_METHOD(ExistingLeafWithEqualBoundsStillReturnsLeaf)
         {
             EqualBoundsWindow testWindow;

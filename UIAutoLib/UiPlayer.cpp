@@ -291,12 +291,17 @@ void UiPlayer::Wheel(RECT rect, int offsetLeft, int offsetTop, int steps, int to
 {
     int x, y;
     GetXY(rect, offsetLeft, offsetTop, &x, &y);
-    SetCursorPos(x, y);
-    Sleep(500);
+    POINT cursor{};
+    if (!GetCursorPos(&cursor) || cursor.x != x || cursor.y != y)
+        SetCursorPos(x, y);
 
-    // Clamp step count to [1, 10]. A previous version allowed dragX <= 0 to
-    // fall straight through to a "for (i < dragX)" loop that never ran,
-    // silently dropping the entire scroll amount.
+    // Older Studio recordings always requested five steps, even for a single notch.
+    // Keep whole notches intact. Timed recordings request one event per sample.
+    if (steps == 5)
+    {
+        int notches = totalDelta / WHEEL_DELTA;
+        steps = totalDelta % WHEEL_DELTA == 0 && abs(notches) <= 10 ? abs(notches) : 1;
+    }
     if (steps < 1) steps = 1;
     if (steps > 10) steps = 10;
 
@@ -317,7 +322,8 @@ void UiPlayer::Wheel(RECT rect, int offsetLeft, int offsetTop, int steps, int to
         }
 
         SendMouseInput(MOUSEEVENTF_WHEEL, static_cast<DWORD>(delta));
-        Sleep(333);
+        // Give the receiver a chance to drain legacy events before Windows combines them.
+        if (i + 1 < steps) Sleep(16);
     }
 }
 

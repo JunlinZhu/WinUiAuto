@@ -410,6 +410,7 @@ namespace WinUiAutomation.Studio
 
         public static void RecordKey(KeyboardEvents keyEvent, VirtualKeys vKey, int scanCode)
         {
+            MouseEventHandler.ResolvePendingWheelTask();
             bool bIsKeydown = keyEvent == KeyboardEvents.SystemKeyDown || keyEvent == KeyboardEvents.KeyDown;
             lock (MouseEventHandler.s_lockUiPath)
             {

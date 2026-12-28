@@ -252,6 +252,11 @@ UIAUTOLIB_CAPI ULONG WINAPI AbortLocateUiByPath()
     return static_cast<ULONG>(E_ABORT);
 }
 
+UIAUTOLIB_CAPI void WINAPI HideHighlight()
+{
+    UiTreeWalkCommon::HideHighlightOverlay();
+}
+
 UIAUTOLIB_CAPI ULONG WINAPI FlashRect(_In_ RECT * pRect, int red, int green, int blue, int duration, int inflate)
 {
     if (pRect == nullptr)

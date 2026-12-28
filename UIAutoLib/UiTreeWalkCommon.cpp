@@ -1,5 +1,6 @@
 #include "pch.h"
 #include <windowsx.h>
+#include <atomic>
 #include <sstream>
 #include <memory>
 #include <mutex>
@@ -174,7 +175,7 @@ namespace {
 
     struct HighlightOverlayState {
         HANDLE hThread = nullptr;
-        HWND hwnd = nullptr;
+        std::atomic<HWND> hwnd{ nullptr };
         HANDLE hReadyEvent = nullptr;
         HRESULT startupResult = E_UNEXPECTED;
     };

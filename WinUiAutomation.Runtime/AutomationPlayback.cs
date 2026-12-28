@@ -42,7 +42,7 @@ public sealed class AutomationPlayback
         foreach (AutomationTask task in tasks)
         {
             ArgumentNullException.ThrowIfNull(task);
-            task.ValidateDragGesture();
+            task.ValidateGestures();
         }
 
         var results = new List<PlaybackTaskResult>(tasks.Count);
@@ -102,7 +102,21 @@ public sealed class AutomationPlayback
                     return new PlaybackResult(results.AsReadOnly(), true);
                 }
 
-                if (!options.DryRun)
+                if (!options.DryRun && task.WheelGesture is { } wheel)
+                {
+                    try
+                    {
+                        wheel.Replay(p => automation.PerformMouseAction(UiAction.MouseWheel, default,
+                            p.ScreenX, p.ScreenY, 1, p.Delta), cancellationToken);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        AddResult(new PlaybackTaskResult(index, task, PlaybackTaskStatus.Canceled, lastBounds, false, 0));
+                        return new PlaybackResult(results.AsReadOnly(), true);
+                    }
+                    previousTaskTimer.Restart();
+                }
+                else if (!options.DryRun)
                 {
                     automation.PerformMouseAction(UiAction.MouseWheel, lastBounds, task.OffsetX, task.OffsetY, task.DeltaX, task.DeltaY);
                 }

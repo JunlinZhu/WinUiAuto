@@ -224,6 +224,12 @@ recorded Studio tasks
 
 `AutomationSkillJson` is the durable interchange format. It declares `format`, `schemaVersion`, `tasks`, optional metadata, and optional completion assertions.
 
+Schema version 4 adds `wheelGesture` to targetless wheel tasks. Each point records
+screen coordinates, a signed wheel delta, and milliseconds from the first event.
+Studio flushes pending events on movement, reversal, button/key input or stop.
+Runtime and generated C# send one native event per point. Older tasks keep their
+aggregate delta and previous-target offset semantics.
+
 Schema version 3 adds optional `dragGesture` points and duration to drag tasks;
 Studio save/load and runtime conversion preserve them. Versions 1 and 2 remain
 readable without gestures. Old start/end-only recordings must be re-recorded to

@@ -364,6 +364,45 @@ public sealed class MouseEventHandlerTests
     }
 
     [TestMethod]
+    public void WheelKeepsOriginalScreenPointsAndTimingAcrossMoveStopAndSave()
+    {
+        MouseEventHandler.MouseWheel(-30, 240, -80, uint.MaxValue - 9);
+        MouseEventHandler.MouseWheel(-28, 239, -40, 10);
+        MouseEventHandler.MouseMove(800, 900);
+        MouseEventHandler.MouseWheel(800, 900, 120, 50);
+        MouseEventHandler.UnInit();
+        string file = Path.Combine(Path.GetTempPath(), $"wheel-{Guid.NewGuid():N}.winui-skill.json");
+        try
+        {
+            RecordedUiTask.SaveRecordedUiTask(file);
+            RecordedUiTask.ReadRecordedUiTask(file);
+            var tasks = RecordedUiTask.s_listRecordedUi.ToArray();
+            Assert.AreEqual(2, tasks.Length);
+            Assert.AreEqual(-120, tasks[0].DeltaY);
+            CollectionAssert.AreEqual(new[] { new UiWheelPoint(-30, 240, -80, 0), new UiWheelPoint(-28, 239, -40, 20) },
+                tasks[0].WheelGesture.Points.ToArray());
+            Assert.AreEqual(new UiWheelPoint(800, 900, 120, 0), tasks[1].WheelGesture.Points.Single());
+            string code = tasks[0].CreateCSCode(3, 2);
+            StringAssert.Contains(code, "new(-28, 239, -40, 20)");
+            StringAssert.Contains(code, "UiAction.MouseWheel, default, p.ScreenX, p.ScreenY, 1, p.Delta");
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [TestMethod]
+    public void FirstWheelWithoutCapturedPathIsNotDropped()
+    {
+        MouseEventHandler.ResetRecordingState();
+        MouseEventHandler.MouseWheel(0, 0, 120);
+        MouseEventHandler.UnInit();
+        var task = RecordedUiTask.s_listRecordedUi.Single().ToAutomationTask(false);
+        Assert.AreEqual(new UiWheelPoint(0, 0, 120, 0), task.WheelGesture!.Points.Single());
+    }
+
+    [TestMethod]
     public void WheelDeltasAccumulateAndFlushBeforeLeftPress()
     {
         MouseEventHandler.MouseWheel(10, 20, 80);
