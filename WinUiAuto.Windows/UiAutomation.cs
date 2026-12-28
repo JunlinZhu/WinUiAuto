@@ -43,6 +43,42 @@ public readonly record struct UiRectangle(int Left, int Top, int Right, int Bott
 
 public sealed record UiCaptureResult(string NodePath, UiRectangle Bounds);
 
+public readonly record struct UiWheelPoint(int ScreenX, int ScreenY, short Delta, int ElapsedMilliseconds);
+
+public sealed record UiWheelGesture
+{
+    public required IReadOnlyList<UiWheelPoint> Points { get; init; }
+
+    public void Validate()
+    {
+        ArgumentNullException.ThrowIfNull(Points);
+        if (Points.Count == 0 || Points[0].ElapsedMilliseconds != 0)
+            throw new ArgumentException("Wheel input must start with an event at time zero.", nameof(Points));
+        int previous = 0;
+        foreach (var point in Points)
+        {
+            if (point.Delta == 0 || point.ElapsedMilliseconds < previous)
+                throw new ArgumentException("Wheel deltas must be nonzero and timestamps ordered.", nameof(Points));
+            previous = point.ElapsedMilliseconds;
+        }
+    }
+
+    public void Replay(Action<UiWheelPoint> send, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(send);
+        Validate();
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var point in Points)
+        {
+            long remaining = point.ElapsedMilliseconds - timer.ElapsedMilliseconds;
+            if (remaining > 0)
+                cancellationToken.WaitHandle.WaitOne((int)remaining);
+            cancellationToken.ThrowIfCancellationRequested();
+            send(point);
+        }
+    }
+}
+
 public sealed record UiDragPoint(int DeltaX, int DeltaY, int ElapsedMilliseconds);
 
 public sealed record UiDragGesture
@@ -287,6 +323,13 @@ public sealed class WinUiAutomation : IDisposable
     {
         ThrowIfDisposed();
         NativeMethods.AbortLocateUiByPath();
+    }
+
+    public void HideHighlight()
+    {
+        ThrowIfDisposed();
+        // Post directly to the overlay thread without waiting for a pending capture.
+        NativeMethods.HideHighlight();
     }
 
     public void Flash(UiRectangle bounds, int red = 0, int green = 255, int blue = 0, int durationMilliseconds = 1000, int inflate = 5)
@@ -648,6 +691,9 @@ internal static class NativeMethods
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Winapi)]
     internal static extern void ResetAbortLocateUiByPath();
+
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Winapi)]
+    internal static extern void HideHighlight();
 
     [DllImport(LibraryName, CallingConvention = CallingConvention.Winapi)]
     internal static extern uint FlashRect(ref NativeRectangle bounds, int red, int green, int blue, int duration, int inflate);

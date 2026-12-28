@@ -7,7 +7,7 @@ namespace WinUiAutomation.Runtime;
 public sealed record AutomationSkill
 {
     public const string CurrentFormat = "win-ui-automation-skill";
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
 
     public string Format { get; init; } = CurrentFormat;
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
@@ -29,6 +29,7 @@ public sealed record AutomationSkill
 
         return new AutomationSkill
         {
+            SchemaVersion = sequence.Tasks.Any(task => task.WheelGesture is not null) ? CurrentSchemaVersion : 3,
             Name = sequence.Name,
             Description = description,
             Tasks = sequence.Tasks.Select(AutomationSkillTask.FromAutomationTask).ToArray()
@@ -115,6 +116,8 @@ public sealed record AutomationSkillTask
     public int DeltaY { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public UiDragGesture? DragGesture { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public UiWheelGesture? WheelGesture { get; init; }
     public int DelayBeforeMilliseconds { get; init; }
 
     public AutomationTask ToAutomationTask()
@@ -133,6 +136,7 @@ public sealed record AutomationSkillTask
             DeltaX = DeltaX,
             DeltaY = DeltaY,
             DragGesture = DragGesture,
+            WheelGesture = WheelGesture,
             DelayBefore = TimeSpan.FromMilliseconds(DelayBeforeMilliseconds)
         };
     }
@@ -166,6 +170,7 @@ public sealed record AutomationSkillTask
             DeltaX = task.DeltaX,
             DeltaY = task.DeltaY,
             DragGesture = task.DragGesture,
+            WheelGesture = task.WheelGesture,
             DelayBeforeMilliseconds = delayMilliseconds
         };
         skillTask.Validate();
@@ -175,7 +180,11 @@ public sealed record AutomationSkillTask
     private void Validate()
     {
         ArgumentOutOfRangeException.ThrowIfNegative(DelayBeforeMilliseconds);
-        new AutomationTask { Action = Action, DeltaX = DeltaX, DeltaY = DeltaY, DragGesture = DragGesture }.ValidateDragGesture();
+        new AutomationTask
+        {
+            Action = Action, NodePath = Target?.GetRawText(), DeltaX = DeltaX, DeltaY = DeltaY,
+            DragGesture = DragGesture, WheelGesture = WheelGesture
+        }.ValidateGestures();
         if (!Enum.IsDefined(Action))
         {
             throw new JsonException($"Unsupported task action '{Action}'.");
@@ -256,6 +265,8 @@ public static class AutomationSkillJson
         foreach (AutomationSkillTask task in skill.Tasks)
         {
             ArgumentNullException.ThrowIfNull(task);
+            if (skill.SchemaVersion < 4 && task.WheelGesture is not null)
+                throw new JsonException("Timed wheel gestures require skill schema version 4.");
             if (skill.SchemaVersion < 3 && task.DragGesture is not null)
                 throw new JsonException("Timed drag gestures require skill schema version 3.");
             _ = task.ToAutomationTask();

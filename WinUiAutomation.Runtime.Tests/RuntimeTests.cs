@@ -10,6 +10,27 @@ namespace WinUiAutomation.Runtime.Tests;
 public sealed class RuntimeTests
 {
     [TestMethod]
+    public void TimedWheelReplaysSignedSamplesWithoutSubdivisionOrLookup()
+    {
+        var driver = new FakeDriver();
+        var task = new AutomationTask
+        {
+            Action = AutomationTaskAction.MouseWheel, DeltaY = -120,
+            WheelGesture = new UiWheelGesture { Points = new[] { new UiWheelPoint(-10, 0, -80, 0), new UiWheelPoint(-9, 1, -40, 40) } }
+        };
+        var playback = new AutomationPlayback(driver);
+        playback.Play(new[] { task }, ImmediatePlaybackOptions() with { DryRun = true });
+        Assert.AreEqual(0, driver.MouseActions);
+        var timer = Stopwatch.StartNew();
+        var result = playback.Play(new[] { task }, ImmediatePlaybackOptions());
+        Assert.IsTrue(timer.ElapsedMilliseconds >= 35);
+        Assert.AreEqual(PlaybackTaskStatus.Succeeded, result.Tasks.Single().Status);
+        CollectionAssert.AreEqual(new[] { (default(UiRectangle), -10, 0, 1, -80), (default(UiRectangle), -9, 1, 1, -40) }, driver.WheelInputs);
+        ExceptionAssert.Throws<ArgumentException>(() => playback.Play(new[] { task with { DeltaY = 120 } }, ImmediatePlaybackOptions()));
+        Assert.AreEqual(2, driver.MouseActions);
+    }
+
+    [TestMethod]
     public void InterTaskDelayDefaultsToZeroAndRejectsNegativeValues()
     {
         Assert.AreEqual(TimeSpan.Zero, new PlaybackOptions().InterTaskDelay);
@@ -460,7 +481,13 @@ public sealed class RuntimeTests
         }
         public void AbortLocate() { }
         public void Flash(UiRectangle bounds, int red, int green, int blue, int durationMilliseconds, int inflate) { }
-        public void PerformMouseAction(UiAction action, UiRectangle bounds, int offsetX, int offsetY, int deltaX, int deltaY) => MouseActions++;
+        public List<(UiRectangle, int, int, int, int)> WheelInputs { get; } = new();
+        public void PerformMouseAction(UiAction action, UiRectangle bounds, int offsetX, int offsetY, int deltaX, int deltaY)
+        {
+            MouseActions++;
+            if (action == UiAction.MouseWheel)
+                WheelInputs.Add((bounds, offsetX, offsetY, deltaX, deltaY));
+        }
         public void SendKeyboardInput(string text, bool capsLock, bool numLock, bool scrollLock) { }
         public void PerformDrag(UiRectangle bounds, int offsetX, int offsetY, UiDragGesture gesture, CancellationToken cancellationToken = default)
         {

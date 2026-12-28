@@ -43,7 +43,7 @@ Pass `taskCompleted` to `Play` to receive each task result synchronously on the 
 
 ## Versioned skill JSON
 
-`AutomationSkillJson` is the durable interchange format for Studio, runners, and agents. Version 3 adds timed drag gestures; version 2 adds completion assertions. Versions 1 and 2 remain readable with legacy drag behavior. Node paths are embedded JSON arrays, action names are camel-case strings, delays are milliseconds, and keyboard input is explicitly Base64.
+`AutomationSkillJson` is the durable interchange format for Studio, runners, and agents. Version 4 adds timed wheel events with absolute screen coordinates. Sequences without timed wheel input still export as version 3. Version 3 adds timed drag gestures; version 2 adds completion assertions. Versions 1 and 2 remain readable with legacy drag behavior. Node paths are embedded JSON arrays, action names are camel-case strings, delays are milliseconds, and keyboard input is explicitly Base64.
 
 ```csharp
 AutomationSkill skill = AutomationSkill.FromSequence(sequence);

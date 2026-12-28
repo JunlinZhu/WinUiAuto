@@ -133,6 +133,8 @@ namespace WinUiAutomation.Studio
             return 0x80004004;
         }
 
+        internal static void HideHighlight() => automation?.HideHighlight();
+
         internal static uint FlashRect(ref RECT rect, int red, int green, int blue, int duration, int inflate)
         {
             Automation.Flash(ToManaged(rect), red, green, blue, duration, inflate);

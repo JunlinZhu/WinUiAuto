@@ -753,8 +753,8 @@ HRESULT FindUiByPath::FindElement(const std::wstring& nodePath, BOOL bFlash, REC
             if (g_abortLocateUiByPath.load(std::memory_order_acquire)) return E_ABORT;
             const auto& leaf = segments.back();
             const auto& parent = segments[nextSegment - 1];
-            // Some providers omit a redundant leaf during playback; use its resolved parent.
-            if (!m_strictAttributeMatching && nextSegment == segments.size() - 1 &&
+            // A redundant leaf may disappear independently of attribute relaxation.
+            if (nextSegment == segments.size() - 1 &&
                 parent.hasGeometry && leaf.hasGeometry &&
                 parent.width > 0 && parent.height > 0 &&
                 parent.x == leaf.x && parent.y == leaf.y &&

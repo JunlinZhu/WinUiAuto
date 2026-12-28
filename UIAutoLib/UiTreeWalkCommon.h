@@ -20,12 +20,12 @@ public:
     static std::wstring EncodeJsonValue(const std::wstring& input);
     static std::wstring DecodeJsonValue(const std::wstring& input);
     static HRESULT ShowHighlightOverlay(RECT rc, COLORREF color, UINT durationMs, UINT inflate);
+    static void HideHighlightOverlay();
     static void ShutdownHighlightOverlay();
 
 protected:
     explicit UiTreeWalkCommon(bool initializeAutomation) noexcept;
     HRESULT InitializeUIA();
-    void HideHighlightOverlay();
 
     ComPtr<IUIAutomation6> m_pUIA6;
     ComPtr<IUIAutomationTreeWalker> m_pRawWalker;

@@ -39,7 +39,7 @@ C++ runtime install needed just to record and replay.
 4. Hover over the element you want to interact with and wait for its
    outline to turn green, then click, right-click, double-click, drag, or
    type — whatever the workflow needs. Repeat for each step.
-5. Click **Stop Recording**.
+5. Click **Stop Recording**. The last element's highlight clears immediately.
 6. Decide what to do with it:
    - **Play** — run it right away.
    - **Skill** — save it as a `.winui-skill.json` file you can reload later
@@ -213,7 +213,9 @@ version instead, or point to a matching package/version explicitly.
   bitmask of which fields are allowed to relax if an exact match fails
   (`1` = Name, `2` = ClassName, `4` = AutomationId). Fields you checked in
   Studio stay required; others are retried with progressively looser
-  matching in that order. Existing `omit` data in a loaded skill is kept
+  matching in that order. If only the leaf is missing and its recorded bounds
+  match its parent's nonempty bounds exactly, native lookup returns the live
+  parent regardless of `omit`. Existing `omit` data in a loaded skill is kept
   as-is. WinApp export ignores this and always matches exactly, since it
   can't do the retry logic. Either way, Studio won't guess — an ambiguous
   match still fails instead of acting on the wrong element.

@@ -73,6 +73,7 @@ UIAUTOLIB_CAPI ULONG WINAPI CaptureUiPath(_In_ long left, _In_ long top, _In_ BO
 UIAUTOLIB_CAPI ULONG WINAPI LocateUiByPath(_In_ LPWSTR lpUiPath, _In_ BOOL bFlash, _Out_ RECT * pRect, _Out_writes_to_(nMaxCount, return) LPWSTR lpTargetState, _In_ int nMaxCount);
 UIAUTOLIB_CAPI ULONG WINAPI AbortLocateUiByPath();
 UIAUTOLIB_CAPI void WINAPI ResetAbortLocateUiByPath();
+UIAUTOLIB_CAPI void WINAPI HideHighlight();
 UIAUTOLIB_CAPI ULONG WINAPI FlashRect(_In_ RECT* pRect, int red, int green, int blue, int duration, int inflate);
 UIAUTOLIB_CAPI ULONG WINAPI InvokeElementAction(_In_ long left, _In_ long top);
 

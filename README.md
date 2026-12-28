@@ -69,7 +69,7 @@ The Search/Copilot targets depend on the Windows version and installed apps, so 
 
 Generated C# waits 250 milliseconds between UI tasks, including mouse, drag, keyboard, and mouse-wheel tasks, without replaying recorded gaps. There is no initial or final task wait. Lookup retries still wait one second between attempts; no cumulative recorded-time scheduler is used. Rebuild and restart Studio after updating the generator, then regenerate the C# code; previously exported code is not updated automatically.
 
-Mouse-wheel tasks do not locate an element: they reuse the last successfully located target's bounds, matching runtime playback. If no target precedes the wheel task, they use default bounds. This avoids passing an empty recorded path (`[]`) to native lookup, which rejects it with HRESULT `0x80070057`.
+Studio and generated C# replay new wheel recordings at the original screen coordinates, with each signed delta and its timing within the scroll. Keep the window in the same position and use the same display scaling. Re-record older scrolls for this fidelity: older tasks only contain a total delta and reuse the previous target's bounds (or default bounds for the first task). Neither form looks up an empty UI path.
 
 Generated C# rechecks a found element after 200 ms until two consecutive rectangles match. A miss or `UiAutomationException` resets the comparison and waits one second before retrying. All checks share eight attempts per target. At the limit, playback uses the last result, stopping if the element was not found. Lookup exceptions and retries are logged. An exception on the final attempt propagates, as do unrelated exceptions on any attempt.
 

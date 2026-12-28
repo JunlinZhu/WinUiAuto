@@ -18,8 +18,11 @@ namespace WinUiAutomation.Studio
 
     class MouseEventHandler
     {
-        // mosue events
         static int wheelAmount = 0;
+        static readonly List<UiWheelPoint> wheelPoints = new();
+        static uint wheelStartedTimestamp;
+        static DateTime wheelStartedDateTime;
+        static string wheelNodePath;
         static MouseState s_mouseState = MouseState.Idle;
         internal static MouseState CurrentState => s_mouseState;
         internal static int PendingWheelAmount => wheelAmount;
@@ -117,6 +120,8 @@ namespace WinUiAutomation.Studio
             lastRecordedDateTime = DateTime.MinValue;
             s_mouseState = MouseState.Idle;
             wheelAmount = 0;
+            wheelPoints.Clear();
+            wheelNodePath = null;
             dragPoints.Clear();
             dragNodePath = null;
         }
@@ -145,6 +150,8 @@ namespace WinUiAutomation.Studio
 
             s_eventRecordNow.Reset();
             s_eventQuitRecording.Set();
+            UiAutoLib.HideHighlight();
+            ResolvePendingWheelTask();
 
             if (s_threadRecorder != null)
             {
@@ -212,6 +219,10 @@ namespace WinUiAutomation.Studio
                                     sb.Clear();
                                     RECT capturedRect = default;
                                     UiAutoLib.CaptureUiPath(ptUiWalking.X, ptUiWalking.Y, leftToRoot, sb, sb.Capacity, ref capturedRect);
+                                    if (s_eventQuitRecording.WaitOne(0))
+                                    {
+                                        break;
+                                    }
                                     SetCapturedPath(sb.ToString(), capturedRect);
 
                                     if (s_mouseState == MouseState.Idle && !AreSameRect(s_rectCursor, s_rectLast))
@@ -225,6 +236,14 @@ namespace WinUiAutomation.Studio
                                     // window can throw (e.g. COMException). Don't let a single bad
                                     // sample kill the recorder thread -- log and keep walking.
                                     Debug.WriteLine($"GetUiNodePath failed: {ex.Message}");
+                                }
+                                finally
+                                {
+                                    // A capture already in progress can post another frame after Stop.
+                                    if (s_eventQuitRecording.WaitOne(0))
+                                    {
+                                        UiAutoLib.HideHighlight();
+                                    }
                                 }
                             }
                         }
@@ -284,7 +303,7 @@ namespace WinUiAutomation.Studio
             if (wheelAmount != 0)
             {
                 CancelHoverTimer();
-                ResolvePendingWheelTask(left, top);
+                ResolvePendingWheelTask();
             }
 
             s_eventRecordNow.Set();
@@ -331,50 +350,52 @@ namespace WinUiAutomation.Studio
             }
         }
 
-        public static void ResolvePendingWheelTask(int left, int top)
+        internal static void ResolvePendingWheelTask()
         {
-            int pendingWheelAmount;
-            lock (MouseEventHandler.s_lockUiPath)
+            lock (s_lockUiPath)
             {
-                pendingWheelAmount = wheelAmount;
+                if (wheelPoints.Count == 0) return;
+                var nodes = string.IsNullOrEmpty(wheelNodePath)
+                    ? new List<UiTreeNode>() : UiTreeNode.UiTreeNodesFromString(wheelNodePath);
+                var task = new RecordedUiTask(nodes, EnumUiTaskName.MouseWheel)
+                {
+                    LeftLocal = wheelPoints[0].ScreenX,
+                    TopLocal = wheelPoints[0].ScreenY,
+                    DeltaX = wheelPoints.Count,
+                    DeltaY = wheelAmount,
+                    WheelGesture = new UiWheelGesture { Points = wheelPoints.ToArray() }
+                };
                 wheelAmount = 0;
+                wheelPoints.Clear();
+                wheelNodePath = null;
                 if (s_mouseState == MouseState.Wheel)
                 {
                     s_mouseState = MouseState.Idle;
                 }
-            }
-
-            if (pendingWheelAmount != 0)
-            {
-                CreateUiTask(EnumUiTaskName.MouseWheel, left - s_rectCursor.Left, top - s_rectCursor.Top, 5, pendingWheelAmount);
+                lastRecordedDateTime = DateTime.Now;
+                MainWindow.AddRecordedUi(task, wheelStartedDateTime);
             }
         }
 
-        public static void MouseWheel(int left, int top, short delta)
+        public static void MouseWheel(int left, int top, short delta, uint? eventTime = null)
         {
-            lock (MouseEventHandler.s_lockUiPath)
+            if (delta == 0) return;
+            uint now = eventTime ?? unchecked((uint)TimestampMilliseconds());
+            CancelHoverTimer();
+            lock (s_lockUiPath)
             {
-                if (delta > 0)
+                if (wheelAmount != 0 && Math.Sign(wheelAmount) != Math.Sign(delta))
+                    ResolvePendingWheelTask();
+                if (wheelPoints.Count == 0)
                 {
-                    if (wheelAmount < 0)
-                    {
-                        ResolvePendingWheelTask(left, top);
-                    }
-                    wheelAmount += delta;
-                }
-                else if (delta < 0)
-                {
-                    if (wheelAmount > 0)
-                    {
-                        ResolvePendingWheelTask(left, top);
-                    }
-                    wheelAmount += delta;
-                }
-
-                if (wheelAmount != 0)
-                {
+                    KeyboardEventHandler.PublishKeyboardInput();
+                    wheelStartedTimestamp = now;
+                    wheelStartedDateTime = DateTime.UtcNow;
+                    wheelNodePath = s_strUiNodePath;
                     s_mouseState = MouseState.Wheel;
                 }
+                wheelPoints.Add(new UiWheelPoint(left, top, delta, unchecked((int)(now - wheelStartedTimestamp))));
+                wheelAmount += delta;
             }
         }
 
@@ -382,7 +403,7 @@ namespace WinUiAutomation.Studio
         {
             KeyboardEventHandler.PublishKeyboardInput();
             CancelHoverTimer();
-            ResolvePendingWheelTask(left, top);
+            ResolvePendingWheelTask();
 
             lock (MouseEventHandler.s_lockUiPath)
             {
@@ -405,7 +426,7 @@ namespace WinUiAutomation.Studio
             KeyboardEventHandler.PublishKeyboardInput();
             s_eventRecordNow.Reset();
 
-            ResolvePendingWheelTask(left, top);
+            ResolvePendingWheelTask();
             var leftLocal = leftDown - s_rectCursor.Left;
             var topLocal = topDown - s_rectCursor.Top;
             var deltaX = left - leftDown;
@@ -453,7 +474,7 @@ namespace WinUiAutomation.Studio
         public static void RightMouseDown(int left, int top)
         {
             KeyboardEventHandler.PublishKeyboardInput();
-            ResolvePendingWheelTask(left, top);
+            ResolvePendingWheelTask();
 
             if (s_mouseState == MouseState.Idle)
             {
@@ -469,7 +490,7 @@ namespace WinUiAutomation.Studio
 
             if (s_mouseState == MouseState.RightDown)
             {
-                ResolvePendingWheelTask(left, top);
+                ResolvePendingWheelTask();
 
                 CreateUiTask(EnumUiTaskName.RightClick,
                     leftDown - s_rectCursor.Left,
